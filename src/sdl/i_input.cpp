@@ -101,6 +101,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE int I_BrowserMenuKey ()
 	return 1;
 }
 
+// Runs a console command for the page (debugging, page features).
+extern "C" EMSCRIPTEN_KEEPALIVE void I_BrowserCommand (const char *text)
+{
+	FString copy = text;
+	AddCommandString (copy.LockBuffer ());
+	copy.UnlockBuffer ();
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE void I_BrowserEscReleased ()
 {
 	if (menuactive != MENU_Off) PushEscape ();

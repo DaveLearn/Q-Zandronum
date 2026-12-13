@@ -505,7 +505,7 @@ void gl_ParseFlickerLight(FScanner &sc)
 				break;
 			case LIGHTTAG_CHANCE:
 				floatVal = gl_ParseFloat(sc);
-				defaults->SetAngle((angle_t)(floatVal * ANGLE_MAX));
+				defaults->SetAngle((angle_t)(int64_t)(floatVal * ANGLE_MAX));
 				break;
 			case LIGHTTAG_SUBTRACTIVE:
 				defaults->SetSubtractive(gl_ParseInt(sc) != 0);
@@ -584,7 +584,7 @@ void gl_ParseFlickerLight2(FScanner &sc)
 				break;
 			case LIGHTTAG_INTERVAL:
 				floatVal = gl_ParseFloat(sc);
-				defaults->SetAngle((angle_t)(floatVal * ANGLE_MAX));
+				defaults->SetAngle((angle_t)(int64_t)(floatVal * ANGLE_MAX));
 				break;
 			case LIGHTTAG_SUBTRACTIVE:
 				defaults->SetSubtractive(gl_ParseInt(sc) != 0);

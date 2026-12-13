@@ -114,7 +114,9 @@ inline double bam2rad(angle_t ang)
 }
 inline angle_t rad2bam(double ang)
 {
-	return angle_t(ang * (double(1<<30) / PI)) << 1;
+	// Through a signed integer: a negative double converted straight to an
+	// unsigned type is undefined (WebAssembly clamps it to 0).
+	return angle_t(int64_t(ang * (double(1<<30) / PI))) << 1;
 }
 
 #endif // __TABLES_H__
