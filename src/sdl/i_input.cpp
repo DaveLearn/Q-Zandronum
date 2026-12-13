@@ -38,6 +38,7 @@
 #include "gi.h"
 #include "network.h"
 #include "c_bind.h"
+#include "menu/menu.h"
 
 static void I_CheckGUICapture ();
 static void I_CheckNativeMouse ();
@@ -65,20 +66,14 @@ static bool BrowserPointerLocked ()
 }
 
 // Browsers keep Esc for themselves: it releases the mouse and the game never
-// sees it. So Backspace (unbound by default) opens the menu instead, when
-// nothing is being typed (chat, console, menus keep it for deleting), and the
-// page calls I_BrowserEscReleased when Esc took the mouse away, so that an
-// Esc pressed inside a menu still backs out of it.
-static bool BrowserMenuKey (const SDL_KeyboardEvent &key)
+// sees it. So the page calls I_BrowserMenuKey on Shift+Backspace, which
+// stands in for Esc while the game has the mouse: it opens the menu and backs
+// out of it. Not while typing (chat, console, a menu's text field): it
+// returns false and the page lets the key through as an ordinary Backspace.
+// The page also calls I_BrowserEscReleased when Esc took the mouse away, so
+// that an Esc pressed inside a menu still backs out of it.
+static void PushEscape ()
 {
-	return key.keysym.scancode == SDL_SCANCODE_BACKSPACE && PointerLocked
-		&& menuactive == MENU_Off && !GUICapture && CHAT_GetChatMode () == CHATMODE_NONE
-		&& Bindings.GetBinding (KEY_BACKSPACE).IsEmpty ();
-}
-
-extern "C" EMSCRIPTEN_KEEPALIVE void I_BrowserEscReleased ()
-{
-	if (menuactive == MENU_Off) return;
 	SDL_Event ev;
 	memset (&ev, 0, sizeof(ev));
 	ev.type = SDL_KEYDOWN;
@@ -89,6 +84,26 @@ extern "C" EMSCRIPTEN_KEEPALIVE void I_BrowserEscReleased ()
 	ev.type = SDL_KEYUP;
 	ev.key.state = SDL_RELEASED;
 	SDL_PushEvent (&ev);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int I_BrowserMenuKey ()
+{
+	if (!PointerLocked || CHAT_GetChatMode () != CHATMODE_NONE)
+		return 0;
+	if (menuactive != MENU_Off)
+	{
+		if (menuactive == MENU_WaitKey || DMenu::CurrentMenu == NULL || !DMenu::CurrentMenu->TranslateKeyboardEvents ())
+			return 0;
+	}
+	else if (ConsoleState != c_up && ConsoleState != c_rising)
+		return 0;
+	PushEscape ();
+	return 1;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void I_BrowserEscReleased ()
+{
+	if (menuactive != MENU_Off) PushEscape ();
 }
 #endif
 
@@ -591,20 +606,6 @@ void MessagePump (const SDL_Event &sev)
 	case SDL_KEYUP:
 		if (sev.key.keysym.scancode >= SDL_NUM_SCANCODES)
 			break;
-#ifdef __EMSCRIPTEN__
-		if (BrowserMenuKey (sev.key))
-		{
-			if (sev.type == SDL_KEYDOWN && !sev.key.repeat)
-			{
-				event.type = EV_KeyDown;
-				event.data1 = KEY_ESCAPE;
-				D_PostEvent (&event);
-				event.type = EV_KeyUp;
-				D_PostEvent (&event);
-			}
-			break;
-		}
-#endif
 
 		if (!GUICapture)
 		{
