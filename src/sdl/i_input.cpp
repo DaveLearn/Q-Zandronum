@@ -37,6 +37,7 @@
 #include "textures/textures.h"
 #include "gi.h"
 #include "network.h"
+#include "c_bind.h"
 
 static void I_CheckGUICapture ();
 static void I_CheckNativeMouse ();
@@ -61,6 +62,31 @@ static bool BrowserPointerLocked ()
 {
 	EmscriptenPointerlockChangeEvent status;
 	return emscripten_get_pointerlock_status (&status) == EMSCRIPTEN_RESULT_SUCCESS && status.isActive;
+}
+
+// Browsers keep Esc for themselves: it releases the mouse and the game never
+// sees it. So Backspace (unbound by default) opens the menu instead, and the
+// page calls I_BrowserEscReleased when Esc took the mouse away, so that an
+// Esc pressed inside a menu still backs out of it.
+static bool BrowserMenuKey (const SDL_KeyboardEvent &key)
+{
+	return key.keysym.scancode == SDL_SCANCODE_BACKSPACE && PointerLocked
+		&& menuactive == MENU_Off && Bindings.GetBinding (KEY_BACKSPACE).IsEmpty ();
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void I_BrowserEscReleased ()
+{
+	if (menuactive == MENU_Off) return;
+	SDL_Event ev;
+	memset (&ev, 0, sizeof(ev));
+	ev.type = SDL_KEYDOWN;
+	ev.key.state = SDL_PRESSED;
+	ev.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
+	ev.key.keysym.sym = SDLK_ESCAPE;
+	SDL_PushEvent (&ev);
+	ev.type = SDL_KEYUP;
+	ev.key.state = SDL_RELEASED;
+	SDL_PushEvent (&ev);
 }
 #endif
 
@@ -563,6 +589,20 @@ void MessagePump (const SDL_Event &sev)
 	case SDL_KEYUP:
 		if (sev.key.keysym.scancode >= SDL_NUM_SCANCODES)
 			break;
+#ifdef __EMSCRIPTEN__
+		if (BrowserMenuKey (sev.key))
+		{
+			if (sev.type == SDL_KEYDOWN && !sev.key.repeat)
+			{
+				event.type = EV_KeyDown;
+				event.data1 = KEY_ESCAPE;
+				D_PostEvent (&event);
+				event.type = EV_KeyUp;
+				D_PostEvent (&event);
+			}
+			break;
+		}
+#endif
 
 		if (!GUICapture)
 		{
