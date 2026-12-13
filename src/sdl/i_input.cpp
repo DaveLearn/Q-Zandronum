@@ -65,13 +65,15 @@ static bool BrowserPointerLocked ()
 }
 
 // Browsers keep Esc for themselves: it releases the mouse and the game never
-// sees it. So Backspace (unbound by default) opens the menu instead, and the
+// sees it. So Backspace (unbound by default) opens the menu instead, when
+// nothing is being typed (chat, console, menus keep it for deleting), and the
 // page calls I_BrowserEscReleased when Esc took the mouse away, so that an
 // Esc pressed inside a menu still backs out of it.
 static bool BrowserMenuKey (const SDL_KeyboardEvent &key)
 {
 	return key.keysym.scancode == SDL_SCANCODE_BACKSPACE && PointerLocked
-		&& menuactive == MENU_Off && Bindings.GetBinding (KEY_BACKSPACE).IsEmpty ();
+		&& menuactive == MENU_Off && !GUICapture && CHAT_GetChatMode () == CHATMODE_NONE
+		&& Bindings.GetBinding (KEY_BACKSPACE).IsEmpty ();
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void I_BrowserEscReleased ()
