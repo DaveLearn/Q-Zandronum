@@ -64,8 +64,14 @@ int occlusion_type=0;
 void gl_LoadExtensions()
 {
 	// No RFL_MAP_BUFFER_RANGE: WebGL2 has no buffer mapping.
-	gl.flags = RFL_NPOT_TEXTURE | RFL_OCCLUSION_QUERY | RFL_VBO |
+	gl.flags = RFL_NPOT_TEXTURE | RFL_VBO |
 		RFL_FRAMEBUFFER | RFL_GL_20 | RFL_GL_21 | RFL_GL_30;
+#ifndef __EMSCRIPTEN__
+	// WebGL2 never makes a query result available in the frame that issued
+	// it; reading it right away (as the portal code does) returns 0, so
+	// visible portals (skyboxes, stacked sectors, mirrors) would be skipped.
+	gl.flags |= RFL_OCCLUSION_QUERY;
+#endif
 	gl.shadermodel = 4;
 	gl.vendorstring = (char*)glGetString(GL_VENDOR);
 	if (gl.vendorstring == NULL) gl.vendorstring = (char*)"";
