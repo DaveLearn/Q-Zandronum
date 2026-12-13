@@ -10,6 +10,9 @@
 //  - Focus changes come from window events.
 
 #include <SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #include <ctype.h>
 #include "doomtype.h"
 #include "c_dispatch.h"
@@ -555,6 +558,13 @@ void I_StartTic ()
 void I_ProcessJoysticks ();
 void I_StartFrame ()
 {
+#ifdef __EMSCRIPTEN__
+	// Hand control back to the browser once per frame so it can show the
+	// previous frame and deliver input. This happens at the start of a frame,
+	// not right after the swap: WebGL clears the drawing buffer once it has
+	// been displayed, and screenshots read it after the swap.
+	emscripten_sleep(0);
+#endif
 	static bool keymapready = false;
 	if (!keymapready)
 	{

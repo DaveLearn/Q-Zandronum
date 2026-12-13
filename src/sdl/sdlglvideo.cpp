@@ -307,7 +307,14 @@ bool SDLGLVideo::SetupPixelFormat(bool allowsoftware, int multisample)
 	SDL_GL_SetAttribute( SDL_GL_RED_SIZE,  8 );
 	SDL_GL_SetAttribute( SDL_GL_GREEN_SIZE,  8 );
 	SDL_GL_SetAttribute( SDL_GL_BLUE_SIZE,  8 );
+#ifdef __EMSCRIPTEN__
+	// A WebGL canvas with an alpha channel is composited with the page using
+	// the framebuffer's alpha, so anything drawn with blending (text, HUD)
+	// would come out see-through. The engine never needs destination alpha.
+	SDL_GL_SetAttribute( SDL_GL_ALPHA_SIZE,  0 );
+#else
 	SDL_GL_SetAttribute( SDL_GL_ALPHA_SIZE,  8 );
+#endif
 	SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE,  24 );
 	SDL_GL_SetAttribute( SDL_GL_STENCIL_SIZE,  8 );
 	SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER,  1 );
@@ -494,10 +501,7 @@ void SDLGLFB::SwapBuffers()
 
 	gles_Present();
 	SDL_GL_SwapWindow (Screen);
-#ifdef __EMSCRIPTEN__
-	// The browser only shows the frame once we return to its event loop.
-	emscripten_sleep(0);
-#endif
+	// (Browser: the frame is shown when I_StartFrame yields to the event loop.)
 }
 
 

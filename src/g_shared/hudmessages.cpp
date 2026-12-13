@@ -527,7 +527,7 @@ void DHUDMessage::DoDraw (int linenum, int x, int y, bool clean, int hudheight)
 			screen->DrawText (Font, TextColor, x, y, Lines[linenum].Text,
 				DTA_CleanNoMove, clean,
 				DTA_Alpha, Alpha,
-				DTA_RenderStyle, Style,
+				DTA_RenderStyle, DWORD(Style),
 				TAG_DONE);
 		}
 		else
@@ -536,7 +536,7 @@ void DHUDMessage::DoDraw (int linenum, int x, int y, bool clean, int hudheight)
 				DTA_VirtualWidth, ValWidth.Int,
 				DTA_VirtualHeight, ValHeight.Int,
 				DTA_Alpha, Alpha,
-				DTA_RenderStyle, Style,
+				DTA_RenderStyle, DWORD(Style),
 				DTA_KeepRatio, true,
 				TAG_DONE);
 		}
@@ -551,7 +551,7 @@ void DHUDMessage::DoDraw (int linenum, int x, int y, bool clean, int hudheight)
 			DTA_ClipTop, ClipTop,
 			DTA_ClipBottom, ClipBot,
 			DTA_Alpha, Alpha,
-			DTA_RenderStyle, Style,
+			DTA_RenderStyle, DWORD(Style),
 			TAG_DONE);
 	}
 }
@@ -650,7 +650,7 @@ void DHUDMessageFadeOut::DoDraw (int linenum, int x, int y, bool clean, int hudh
 				screen->DrawText (Font, TextColor, x, y, Lines[linenum].Text,
 					DTA_CleanNoMove, clean,
 					DTA_Alpha, trans,
-					DTA_RenderStyle, Style,
+					DTA_RenderStyle, DWORD(Style),
 					TAG_DONE);
 			}
 			else
@@ -659,7 +659,7 @@ void DHUDMessageFadeOut::DoDraw (int linenum, int x, int y, bool clean, int hudh
 					DTA_VirtualWidth, ValWidth.Int,
 					DTA_VirtualHeight, ValHeight.Int,
 					DTA_Alpha, trans,
-					DTA_RenderStyle, Style,
+					DTA_RenderStyle, DWORD(Style),
 					DTA_KeepRatio, true,
 					TAG_DONE);
 			}
@@ -674,7 +674,7 @@ void DHUDMessageFadeOut::DoDraw (int linenum, int x, int y, bool clean, int hudh
 				DTA_ClipTop, ClipTop,
 				DTA_ClipBottom, ClipBot,
 				DTA_Alpha, trans,
-				DTA_RenderStyle, Style,
+				DTA_RenderStyle, DWORD(Style),
 				TAG_DONE);
 		}
 		V_SetBorderNeedRefresh();
@@ -770,7 +770,7 @@ void DHUDMessageFadeInOut::DoDraw (int linenum, int x, int y, bool clean, int hu
 				screen->DrawText (Font, TextColor, x, y, Lines[linenum].Text,
 					DTA_CleanNoMove, clean,
 					DTA_Alpha, trans,
-					DTA_RenderStyle, Style,
+					DTA_RenderStyle, DWORD(Style),
 					TAG_DONE);
 			}
 			else
@@ -779,7 +779,7 @@ void DHUDMessageFadeInOut::DoDraw (int linenum, int x, int y, bool clean, int hu
 					DTA_VirtualWidth, ValWidth.Int,
 					DTA_VirtualHeight, ValHeight.Int,
 					DTA_Alpha, trans,
-					DTA_RenderStyle, Style,
+					DTA_RenderStyle, DWORD(Style),
 					DTA_KeepRatio, true,
 					TAG_DONE);
 			}
@@ -794,7 +794,7 @@ void DHUDMessageFadeInOut::DoDraw (int linenum, int x, int y, bool clean, int hu
 				DTA_ClipTop, ClipTop,
 				DTA_ClipBottom, ClipBot,
 				DTA_Alpha, trans,
-				DTA_RenderStyle, Style,
+				DTA_RenderStyle, DWORD(Style),
 				TAG_DONE);
 		}
 		V_SetBorderNeedRefresh();
@@ -968,7 +968,7 @@ void DHUDMessageTypeOnFadeOut::DoDraw (int linenum, int x, int y, bool clean, in
 						DTA_CleanNoMove, clean,
 						DTA_TextLen, LineVisible,
 						DTA_Alpha, Alpha,
-						DTA_RenderStyle, Style,
+						DTA_RenderStyle, DWORD(Style),
 						TAG_DONE);
 				}
 				else
@@ -979,7 +979,7 @@ void DHUDMessageTypeOnFadeOut::DoDraw (int linenum, int x, int y, bool clean, in
 						DTA_KeepRatio, true,
 						DTA_TextLen, LineVisible,
 						DTA_Alpha, Alpha,
-						DTA_RenderStyle, Style,
+						DTA_RenderStyle, DWORD(Style),
 						TAG_DONE);
 				}
 			}
@@ -994,7 +994,7 @@ void DHUDMessageTypeOnFadeOut::DoDraw (int linenum, int x, int y, bool clean, in
 					DTA_ClipBottom, ClipBot,
 					DTA_Alpha, Alpha,
 					DTA_TextLen, LineVisible,
-					DTA_RenderStyle, Style,
+					DTA_RenderStyle, DWORD(Style),
 					TAG_DONE);
 			}
 		}

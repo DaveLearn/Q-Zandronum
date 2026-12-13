@@ -512,9 +512,6 @@ void SDLFB::Update ()
 	SDL_RenderClear (Renderer);
 	SDL_RenderCopy (Renderer, Texture, NULL, NULL);
 	SDL_RenderPresent (Renderer);
-#ifdef __EMSCRIPTEN__
-	emscripten_sleep(0);
-#endif
 	SDLFlipCycles.Unclock();
 
 	BlitCycles.Unclock();

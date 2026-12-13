@@ -1365,7 +1365,7 @@ void R_DrawRemainingPlayerSprites()
 				DTA_ClipRight, viewwindowx + viewwidth,
 				DTA_ClipBottom, viewwindowy + viewheight,
 				DTA_Alpha, vis->Style.alpha,
-				DTA_RenderStyle, vis->Style.RenderStyle,
+				DTA_RenderStyle, DWORD(vis->Style.RenderStyle),
 				DTA_FillColor, vis->FillColor,
 				DTA_SpecialColormap, special,
 				DTA_ColorOverlay, overlay.d,

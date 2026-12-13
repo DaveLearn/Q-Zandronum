@@ -696,6 +696,8 @@ bool DCanvas::ParseDrawTextureTags (FTexture *img, double x, double y, DWORD tag
 			break;
 
 		case DTA_RenderStyle:
+			// Callers must pass DWORD(style), not the FRenderStyle struct:
+			// wasm32 passes structs through varargs by pointer.
 			parms->style.AsDWORD = va_arg(tags, DWORD);
 			break;
 
