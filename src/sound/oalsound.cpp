@@ -788,7 +788,9 @@ public:
         }
         else if((flags&Float))
         {
-            if(alIsExtensionPresent("AL_EXT_FLOAT32"))
+            // Emscripten's OpenAL lists this as "AL_EXT_float32" and its
+            // lookup is case-sensitive, so accept either spelling.
+            if(alIsExtensionPresent("AL_EXT_FLOAT32") || alIsExtensionPresent("AL_EXT_float32"))
             {
                 if((flags&Mono)) Format = AL_FORMAT_MONO_FLOAT32;
                 else Format = AL_FORMAT_STEREO_FLOAT32;
@@ -1166,14 +1168,17 @@ OpenALSoundRenderer::OpenALSoundRenderer()
         // although it can generate reasonable number of sources.
 
         const int numChannels = MAX<int>(*snd_channels, 2);
-        int numSources = numMono + numStereo;
+        // Some implementations report "unlimited" as INT_MAX (Emscripten's
+        // does, for both), so add in 64 bits: an int sum overflowed to -2
+        // and the resize below asked for 4 GB. Non-positive means unknown.
+        long long numSources = (long long)MAX<int>(numMono, 0) + MAX<int>(numStereo, 0);
 
-        if (0 == numSources)
+        if (numSources <= 0 || numSources > numChannels)
         {
             numSources = numChannels;
         }
 
-        Sources.Resize(MIN<int>(numChannels, numSources));
+        Sources.Resize((unsigned)numSources);
         for (unsigned i = 0; i < Sources.Size(); i++)
         {
             alGenSources(1, &Sources[i]);

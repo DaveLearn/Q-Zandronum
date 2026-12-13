@@ -66,6 +66,7 @@ extern HINSTANCE g_hInst;
 
 #include "mpg123_decoder.h"
 #include "sndfile_decoder.h"
+#include "builtin_decoders.h"
 
 #include "m_swap.h"
 #include "stats.h"
@@ -626,6 +627,21 @@ SoundDecoder* SoundRenderer::CreateDecoder(FileReader* reader)
 	delete decoder;
 	decoder = NULL;
 #endif
+#ifdef HAVE_VORBISFILE
+	decoder = new VorbisDecoder;
+	if (decoder->open(reader))
+		return decoder;
+	reader->Seek(pos, SEEK_SET);
+	delete decoder;
+	decoder = NULL;
+#endif
+	// Fallback for uncompressed WAV when libsndfile isn't available.
+	decoder = new WavDecoder;
+	if (decoder->open(reader))
+		return decoder;
+	reader->Seek(pos, SEEK_SET);
+	delete decoder;
+	decoder = NULL;
 	return decoder;
 }
 

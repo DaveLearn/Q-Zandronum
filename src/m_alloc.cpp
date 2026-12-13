@@ -1,3 +1,6 @@
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
 /*
 ** m_alloc.cpp
 ** Wrappers for the malloc family of functions that count used bytes.
@@ -80,6 +83,9 @@ void *M_Realloc(void *memblock, size_t size)
 	void *block = realloc(memblock, size);
 	if (block == NULL)
 	{
+#ifdef __EMSCRIPTEN__
+		emscripten_log(EM_LOG_CONSOLE | EM_LOG_ERROR | EM_LOG_C_STACK, "Could not realloc %zu bytes", size);
+#endif
 		I_FatalError("Could not realloc %zu bytes", size);
 	}
 	GC::AllocBytes += _msize(block);
@@ -113,6 +119,9 @@ void *M_Realloc(void *memblock, size_t size)
 	void *block = realloc(((size_t*) memblock)-1, size+sizeof(size_t));
 	if (block == NULL)
 	{
+#ifdef __EMSCRIPTEN__
+		emscripten_log(EM_LOG_CONSOLE | EM_LOG_ERROR | EM_LOG_C_STACK, "Could not realloc %zu bytes", size);
+#endif
 		I_FatalError("Could not realloc %zu bytes", size);
 	}
 
@@ -150,6 +159,9 @@ void *M_Realloc_Dbg(void *memblock, size_t size, const char *file, int lineno)
 	void *block = _realloc_dbg(memblock, size, _NORMAL_BLOCK, file, lineno);
 	if (block == NULL)
 	{
+#ifdef __EMSCRIPTEN__
+		emscripten_log(EM_LOG_CONSOLE | EM_LOG_ERROR | EM_LOG_C_STACK, "Could not realloc %zu bytes", size);
+#endif
 		I_FatalError("Could not realloc %zu bytes", size);
 	}
 	GC::AllocBytes += _msize(block);
@@ -184,6 +196,9 @@ void *M_Realloc_Dbg(void *memblock, size_t size, const char *file, int lineno)
 
 	if (block == NULL)
 	{
+#ifdef __EMSCRIPTEN__
+		emscripten_log(EM_LOG_CONSOLE | EM_LOG_ERROR | EM_LOG_C_STACK, "Could not realloc %zu bytes", size);
+#endif
 		I_FatalError("Could not realloc %zu bytes", size);
 	}
 

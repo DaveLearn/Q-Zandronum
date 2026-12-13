@@ -63,7 +63,11 @@ static void MIDIDeviceChanged(int newdev)
 	oldmididev = newdev;
 }
 
-#ifdef HAVE_FLUIDSYNTH
+#if defined(__EMSCRIPTEN__)
+// Browser: FluidSynth can't be loaded; the emulated OPL synth needs nothing
+// but the GENMIDI lump, which Freedoom provides.
+#define DEF_MIDIDEVICE -3
+#elif defined(HAVE_FLUIDSYNTH)
 #define DEF_MIDIDEVICE -5
 #else
 #define DEF_MIDIDEVICE -1

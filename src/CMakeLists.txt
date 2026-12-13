@@ -263,7 +263,16 @@ else( WIN32 )
 endif( WIN32 )
 
 if( NOT NO_SOUND )
-if( NOT NO_OPENAL )
+if( NOT NO_OPENAL AND EMSCRIPTEN )
+	# Emscripten ships an OpenAL implementation on top of Web Audio.
+	find_path( OPENAL_INCLUDE_DIR al.h PATH_SUFFIXES AL )
+	if( OPENAL_INCLUDE_DIR )
+		include_directories( ${OPENAL_INCLUDE_DIR} )
+		set( CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -lopenal" )
+	else( OPENAL_INCLUDE_DIR )
+		set( NO_OPENAL ON )
+	endif( OPENAL_INCLUDE_DIR )
+elseif( NOT NO_OPENAL )
 	find_package( OpenAL )
 	mark_as_advanced(CLEAR OPENAL_INCLUDE_DIR)
 	if( OPENAL_INCLUDE_DIR )
@@ -880,6 +889,14 @@ if ( NOT NO_SOUND )
 	if( SNDFILE_FOUND )
 		add_definitions( -DHAVE_SNDFILE )
 	endif( SNDFILE_FOUND )
+	if( EMSCRIPTEN )
+		# No libsndfile in the browser: Ogg Vorbis comes from Emscripten's
+		# vorbis port (sound/builtin_decoders.cpp).
+		add_definitions( -DHAVE_VORBISFILE )
+		set( CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -sUSE_OGG=1 -sUSE_VORBIS=1" )
+		set( CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -sUSE_OGG=1 -sUSE_VORBIS=1" )
+		set( CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sUSE_OGG=1 -sUSE_VORBIS=1" )
+	endif( EMSCRIPTEN )
 	if( MPG123_FOUND )
 		add_definitions( -DHAVE_MPG123 )
 	endif( MPG123_FOUND )
@@ -1422,6 +1439,7 @@ add_executable( zdoom WIN32
 	sound/oalsound.cpp
 	sound/mpg123_decoder.cpp
 	sound/sndfile_decoder.cpp
+	sound/builtin_decoders.cpp
 	sound/i_music.cpp
 	sound/i_sound.cpp
 	sound/music_cd.cpp

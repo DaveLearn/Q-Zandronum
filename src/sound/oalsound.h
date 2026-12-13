@@ -11,6 +11,14 @@
 #include <alc.h>
 #include <alext.h>
 
+// Emscripten's AL headers don't define these calling-convention macros,
+// which efx.h uses (they're empty everywhere but Windows).
+#ifndef AL_APIENTRY
+#define AL_APIENTRY
+#endif
+#ifndef ALC_APIENTRY
+#define ALC_APIENTRY
+#endif
 #include <efx.h>
 
 #ifndef ALC_ENUMERATE_ALL_EXT
