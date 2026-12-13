@@ -1537,8 +1537,13 @@ void D_DoomLoop ()
 	// fps 0 = requestAnimationFrame (paced by the display); QZ_FPS=<n> runs
 	// on a timer at up to n fps instead, e.g. to measure speed in a
 	// throttled tab. "Infinite loop" = this call never returns.
+	// A server (in a Web Worker, with no display) polls every 4 ms instead,
+	// for timely packets and accurate pings.
 	const char *fpsenv = getenv ("QZ_FPS");
-	emscripten_set_main_loop (D_DoomLoopBrowserFrame, fpsenv ? atoi (fpsenv) : 0, 1);
+	int fps = fpsenv ? atoi (fpsenv) : 0;
+	if ( NETWORK_GetState( ) == NETSTATE_SERVER && !fpsenv )
+		fps = 250;
+	emscripten_set_main_loop (D_DoomLoopBrowserFrame, fps, 1);
 #else
 	for (;;)
 	{

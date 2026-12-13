@@ -611,11 +611,23 @@ void SERVER_Tick( void )
 	unsigned int nowTime = 0;
 	ULONG ulIdx;
 
+#ifndef __EMSCRIPTEN__
 	I_DoSelect();
+#endif
 
 	const unsigned int previousTics = static_cast<unsigned>( g_GameTicShift + g_GameTime / MS_PER_TIC );
 	unsigned int deltaTics = server_GetDeltaTicks( nowTime, previousTics );
 
+#ifdef __EMSCRIPTEN__
+	// The browser calls this every few ms from its main loop (see D_DoomLoop)
+	// and can't block, so when no tic is due just take packets and return.
+	// Console commands arrive through qz_command() rather than stdin.
+	if ( deltaTics == 0 )
+	{
+		SERVER_GetPackets( );
+		return;
+	}
+#endif
 	while ( deltaTics == 0 )
 	{
 		// [BB] Recieve packets whenever possible (not only once each tic) to allow
@@ -626,7 +638,9 @@ void SERVER_Tick( void )
 		deltaTics = server_GetDeltaTicks( nowTime, previousTics );
 	}
 
-#ifdef NO_SERVER_GUI
+#if defined( __EMSCRIPTEN__ )
+	// (Console commands come through qz_command().)
+#elif defined( NO_SERVER_GUI )
 	// console input
 	char *cmd = I_ConsoleInput();
 	if (cmd)

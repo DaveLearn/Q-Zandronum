@@ -1599,11 +1599,18 @@ if( EMSCRIPTEN )
 		-sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=268435456 -sMAXIMUM_MEMORY=4294967296
 		-sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
 		-sFORCE_FILESYSTEM -sINVOKE_RUN=0 -sEXIT_RUNTIME=0
-		-sMODULARIZE -sEXPORT_NAME=createQZandronum
+		-sMODULARIZE
 		-sEXPORTED_RUNTIME_METHODS=FS,callMain,ENV,ccall
-		-sENVIRONMENT=web
 		-lidbfs.js
 	)
+	if( SERVERONLY )
+		# The multiplayer host runs the server in a Web Worker. WORKERFS
+		# mounts the game data from the page's file cache without copying it.
+		list( APPEND EM_LINK_FLAGS -sEXPORT_NAME=createQZServer -sENVIRONMENT=worker -lworkerfs.js
+			"-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$WORKERFS" -sEXPORTED_RUNTIME_METHODS=FS,callMain,ENV,ccall,WORKERFS )
+	else( SERVERONLY )
+		list( APPEND EM_LINK_FLAGS -sEXPORT_NAME=createQZandronum -sENVIRONMENT=web )
+	endif( SERVERONLY )
 	target_link_options( zdoom PRIVATE ${EM_LINK_FLAGS} )
 endif( EMSCRIPTEN )
 
