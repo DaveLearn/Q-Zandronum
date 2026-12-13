@@ -8,7 +8,11 @@
 #include <sys/types.h>
 #include <pwd.h>
 #if !defined(__sun)
+#ifdef __EMSCRIPTEN__
+#include "fts_compat.h"	// musl has no <fts.h>
+#else
 #include <fts.h>
+#endif
 #endif
 #endif
 #include "doomtype.h"
@@ -893,6 +897,15 @@ FString NicePath(const char *path)
 
 	if (path[1] == '/' || path[1] == '\0')
 	{ // Get my home directory
+		// $HOME first, like the shell does. Emscripten's getpwuid() always
+		// fails, but it does set HOME (/home/web_user).
+		const char *home = getenv("HOME");
+		if (home != NULL && *home != '\0')
+		{
+			FString where(home);
+			if (path[1] != '\0') where += ExpandEnvVars(path + 1);
+			return where;
+		}
 		pwstruct = getpwuid(getuid());
 		slash = path + 1;
 	}

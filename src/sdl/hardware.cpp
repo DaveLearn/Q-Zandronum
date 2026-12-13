@@ -248,7 +248,7 @@ void I_ClosestResolution (int *width, int *height, int bits)
 EXTERN_CVAR(Int, vid_maxfps);
 EXTERN_CVAR(Bool, cl_capfps);
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
 Semaphore FPSLimitSemaphore;
 
 static void FPSLimitNotify(sigval val)
@@ -301,6 +301,7 @@ void I_SetFPSLimit(int limit)
 	}
 }
 #else
+// Browsers pace frames themselves (the main loop yields after every frame).
 // So Apple doesn't support POSIX timers and I can't find a good substitute short of
 // having Objective-C Cocoa events or something like that.
 void I_SetFPSLimit(int limit)

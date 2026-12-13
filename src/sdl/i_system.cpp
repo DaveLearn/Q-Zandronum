@@ -21,6 +21,9 @@
 //-----------------------------------------------------------------------------
 
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -209,7 +212,12 @@ int I_WaitForTicPolled (int prevtic)
 
 	assert (TicFrozen == 0);
     while ((time = I_GetTimePolled(false)) <= prevtic)
-		;
+	{
+#ifdef __EMSCRIPTEN__
+		// Give the browser its event loop back while waiting (Asyncify).
+		emscripten_sleep(1);
+#endif
+	}
 
     return time;
 }
@@ -279,6 +287,13 @@ void I_HandleAlarm (int sig)
 //
 void I_SelectTimer()
 {
+#ifdef __EMSCRIPTEN__
+	// Browsers have no SIGALRM/setitimer; poll the clock and yield instead.
+	I_GetTime = I_GetTimePolled;
+	I_FreezeTime = I_FreezeTimePolled;
+	I_WaitForTic = I_WaitForTicPolled;
+	return;
+#endif
 	SEMAPHORE_INIT(timerWait, 0, 0)
 #ifndef __sun
 	signal(SIGALRM, I_HandleAlarm);
@@ -327,7 +342,11 @@ void I_WaitVBL (int count)
 {
     // I_WaitVBL is never used to actually synchronize to the
     // vertical blank. Instead, it's used for delay purposes.
+#ifdef __EMSCRIPTEN__
+	emscripten_sleep (1000 * count / 70);
+#else
     usleep (1000000 * count / 70);
+#endif
 }
 
 //

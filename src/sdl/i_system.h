@@ -152,6 +152,7 @@ int I_FindAttr (findstate_t *fileinfo);
 #define FA_DIREC	8
 #define FA_ARCH		16
 
+#ifndef __EMSCRIPTEN__	// Emscripten's libc already provides strlwr.
 static inline char *strlwr(char *str)
 {
 	char *ptr = str;
@@ -162,5 +163,6 @@ static inline char *strlwr(char *str)
 	}
 	return str;
 }
+#endif
 
 #endif

@@ -228,8 +228,10 @@ else( WIN32 )
 	# Non-Windows version also needs SDL2. Emscripten supplies its own port.
 	if( EMSCRIPTEN )
 		set( CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -sUSE_SDL=2" )
-		set( CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -sUSE_SDL=2" )
-		set( CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sUSE_SDL=2" )
+		# The engine throws C++ exceptions for recoverable errors (scripts,
+		# console). JS-based EH is used because it works with Asyncify.
+		set( CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -sUSE_SDL=2 -fexceptions" )
+		set( CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sUSE_SDL=2 -fexceptions" )
 	else( EMSCRIPTEN )
 		# Older glibc (conda's sysroot) keeps pthreads/semaphores in libpthread.
 		set( THREADS_PREFER_PTHREAD_FLAG ON )
@@ -706,9 +708,16 @@ else ( NOT NO_SOUND )
 endif ( NOT NO_SOUND )
 
 # [BB] We need OpenSSL for csrp.
-FIND_PACKAGE ( OpenSSL REQUIRED )
-include_directories( ${OPENSSL_INCLUDE_DIR} )
-set ( ZDOOM_LIBS ${ZDOOM_LIBS} ${OPENSSL_LIBRARIES} )
+# The browser build has no OpenSSL; it compiles the auth-server login out
+# (network/auth_wasm_stub.cpp) since single-player doesn't need it.
+if( EMSCRIPTEN )
+	set( AUTH_SOURCES network/auth_wasm_stub.cpp )
+else( EMSCRIPTEN )
+	FIND_PACKAGE ( OpenSSL REQUIRED )
+	include_directories( ${OPENSSL_INCLUDE_DIR} )
+	set ( ZDOOM_LIBS ${ZDOOM_LIBS} ${OPENSSL_LIBRARIES} )
+	set( AUTH_SOURCES network/srp.cpp network/sv_auth.cpp )
+endif( EMSCRIPTEN )
 if( WIN32 )
 	set ( ZDOOM_LIBS ${ZDOOM_LIBS} crypt32 )
 endif ( WIN32 )
@@ -1214,8 +1223,7 @@ add_executable( zdoom WIN32
 	network/nettraffic.cpp #ST
 	network/packetarchive.cpp #ZA
 	network/servercommands.cpp #ZA
-	network/srp.cpp #ZA
-	network/sv_auth.cpp #ZA
+	${AUTH_SOURCES} #ZA
 	nodebuild.cpp
 	nodebuild_classify_nosse2.cpp
 	nodebuild_events.cpp
@@ -1561,6 +1569,25 @@ else( NOT ZDOOM_OUTPUT_OLDSTYLE OR NO_GENERATOR_EXPRESSIONS )
 		RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO ${ZDOOM_OUTPUT_DIR}
 	)
 endif( NOT ZDOOM_OUTPUT_OLDSTYLE OR NO_GENERATOR_EXPRESSIONS )
+
+# Browser build. main() is started by the page (shell/index.html) once it
+# has put the game data into the virtual filesystem.
+if( EMSCRIPTEN )
+	set_target_properties( zdoom PROPERTIES SUFFIX ".js" )
+	set( EM_LINK_FLAGS
+		-sASYNCIFY				# lets the engine keep its blocking main loop
+		-sASYNCIFY_STACK_SIZE=1048576
+		-sSTACK_SIZE=8388608
+		-sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=268435456 -sMAXIMUM_MEMORY=4294967296
+		-sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
+		-sFORCE_FILESYSTEM -sINVOKE_RUN=0 -sEXIT_RUNTIME=0
+		-sMODULARIZE -sEXPORT_NAME=createQZandronum
+		-sEXPORTED_RUNTIME_METHODS=FS,callMain,ENV
+		-sENVIRONMENT=web
+		-lidbfs.js
+	)
+	target_link_options( zdoom PRIVATE ${EM_LINK_FLAGS} )
+endif( EMSCRIPTEN )
 
 if( MSVC )
 	option( ZDOOM_GENERATE_MAPFILE "Generate .map file for debugging." OFF )

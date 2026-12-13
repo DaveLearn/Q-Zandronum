@@ -8,7 +8,9 @@
 
 #include <sys/types.h>
 #include <sys/wait.h>
+#ifndef __EMSCRIPTEN__
 #include <wordexp.h>
+#endif
 #include <signal.h>
 
 int ChildQuit;
@@ -373,7 +375,10 @@ bool TimidityPPMIDIDevice::LaunchTimidity ()
 
 	DPrintf ("cmd: \x1cG%s\n", CommandLine.GetChars());
 
-#ifdef _WIN32
+#if defined(__EMSCRIPTEN__)
+	// Browsers can't start external programs.
+	return false;
+#elif defined(_WIN32)
 	STARTUPINFO startup = { sizeof(startup), };
 	PROCESS_INFORMATION procInfo;
 

@@ -6,6 +6,11 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <sys/ioctl.h>
+#include <sys/time.h>
+#include <sys/select.h>
+#ifdef __EMSCRIPTEN__
+typedef unsigned long u_long;	// musl only defines this with _BSD_SOURCE
+#endif
 #define _sleep(x) usleep(x*1000)
 #define SOCKET_ERROR -1
 #define closesocket close

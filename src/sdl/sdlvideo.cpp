@@ -15,6 +15,9 @@
 #include "version.h"
 
 #include <SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 // MACROS ------------------------------------------------------------------
 
@@ -479,7 +482,7 @@ void SDLFB::Update ()
 
 	DrawRateStuff ();
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
 	if(vid_maxfps && !cl_capfps)
 	{
 		SEMAPHORE_WAIT(FPSLimitSemaphore)
@@ -509,6 +512,9 @@ void SDLFB::Update ()
 	SDL_RenderClear (Renderer);
 	SDL_RenderCopy (Renderer, Texture, NULL, NULL);
 	SDL_RenderPresent (Renderer);
+#ifdef __EMSCRIPTEN__
+	emscripten_sleep(0);
+#endif
 	SDLFlipCycles.Unclock();
 
 	BlitCycles.Unclock();

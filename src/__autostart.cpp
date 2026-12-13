@@ -84,6 +84,8 @@ void *YRegHead = 0;
 
 #endif
 
+#elif defined(__EMSCRIPTEN__)
+// Section bounds come from wasm-ld's __start_/__stop_ symbols (autosegs.h).
 #elif defined(__GNUC__)
 
 #include "doomtype.h"

@@ -80,6 +80,15 @@
 #	include <unistd.h>
 #	include <netdb.h>
 #	include <sys/ioctl.h>
+#	include <sys/time.h>
+#	include <sys/select.h>
+#	include <sys/types.h>
+#endif
+
+// musl (Emscripten) only defines the BSD integer typedefs with _BSD_SOURCE.
+#if defined(__EMSCRIPTEN__) && !defined(__WIN32__)
+typedef unsigned long u_long;
+typedef unsigned short u_short;
 #endif
 
 #ifndef __WIN32__

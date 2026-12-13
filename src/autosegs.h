@@ -38,6 +38,30 @@
 #define REGMARKER(x) (x)
 typedef void *REGINFO;
 
+#ifdef __EMSCRIPTEN__
+// wasm-ld doesn't keep the head/tail marker objects at the ends of each
+// section, but it does define __start_<section>/__stop_<section>. Map the
+// markers onto those bounds: "head" is one slot before the first entry
+// (iteration pre-increments) and "tail" is the end of the section.
+extern "C"
+{
+	extern REGINFO __start_areg[], __stop_areg[];
+	extern REGINFO __start_creg[], __stop_creg[];
+	extern REGINFO __start_greg[], __stop_greg[];
+	extern REGINFO __start_mreg[], __stop_mreg[];
+	extern REGINFO __start_yreg[], __stop_yreg[];
+}
+#define ARegHead (__start_areg[-1])
+#define ARegTail (__stop_areg[0])
+#define CRegHead (__start_creg[-1])
+#define CRegTail (__stop_creg[0])
+#define GRegHead (__start_greg[-1])
+#define GRegTail (__stop_greg[0])
+#define MRegHead (__start_mreg[-1])
+#define MRegTail (__stop_mreg[0])
+#define YRegHead (__start_yreg[-1])
+#define YRegTail (__stop_yreg[0])
+#else
 // List of Action functons
 extern REGINFO ARegHead;
 extern REGINFO ARegTail;
@@ -57,6 +81,7 @@ extern REGINFO MRegTail;
 // List of MAPINFO map options
 extern REGINFO YRegHead;
 extern REGINFO YRegTail;
+#endif
 
 class FAutoSegIterator
 {
@@ -78,7 +103,8 @@ class FAutoSegIterator
 		}
 		REGINFO operator*() const
 		{
-			return *Probe;
+			// The end of the section reads as NULL, which ends iteration.
+			return Probe < Tail ? *Probe : 0;
 		}
 		FAutoSegIterator &operator++()
 		{

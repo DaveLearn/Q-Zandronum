@@ -17,6 +17,9 @@
 #include "hardware.h"
 
 #include "sdlglvideo.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #include "sdlvideo.h"
 #include "gl/system/gl_system.h"
 #include "r_defs.h"
@@ -482,7 +485,7 @@ void SDLGLFB::NewRefreshRate ()
 
 void SDLGLFB::SwapBuffers()
 {
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
 	if (vid_maxfps && !cl_capfps)
 	{
 		SEMAPHORE_WAIT(FPSLimitSemaphore)
@@ -491,6 +494,10 @@ void SDLGLFB::SwapBuffers()
 
 	gles_Present();
 	SDL_GL_SwapWindow (Screen);
+#ifdef __EMSCRIPTEN__
+	// The browser only shows the frame once we return to its event loop.
+	emscripten_sleep(0);
+#endif
 }
 
 

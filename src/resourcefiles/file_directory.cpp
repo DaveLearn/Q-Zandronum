@@ -42,7 +42,11 @@
 #else
 #include <dirent.h>
 #ifndef __sun
+#ifdef __EMSCRIPTEN__
+#include "fts_compat.h"	// musl has no <fts.h>
+#else
 #include <fts.h>
+#endif
 #endif
 #endif
 #include <stdio.h>

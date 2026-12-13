@@ -63,7 +63,8 @@ int occlusion_type=0;
 
 void gl_LoadExtensions()
 {
-	gl.flags = RFL_NPOT_TEXTURE | RFL_OCCLUSION_QUERY | RFL_VBO | RFL_MAP_BUFFER_RANGE |
+	// No RFL_MAP_BUFFER_RANGE: WebGL2 has no buffer mapping.
+	gl.flags = RFL_NPOT_TEXTURE | RFL_OCCLUSION_QUERY | RFL_VBO |
 		RFL_FRAMEBUFFER | RFL_GL_20 | RFL_GL_21 | RFL_GL_30;
 	gl.shadermodel = 4;
 	gl.vendorstring = (char*)glGetString(GL_VENDOR);

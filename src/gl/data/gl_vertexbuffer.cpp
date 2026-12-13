@@ -271,14 +271,11 @@ void FFlatVertexBuffer::CreateFlatVBO()
 //
 //==========================================================================
 
+// Buffer mapping isn't available in WebGL2, and the GLES3 core rebinds
+// GL_ARRAY_BUFFER between draws, so plane updates use glBufferSubData on
+// an explicitly bound buffer instead. Map/Unmap are kept as no-ops.
 void FFlatVertexBuffer::MapVBO()
 {
-	if (map == NULL)
-	{
-		glBindBuffer(GL_ARRAY_BUFFER, vbo_id);
-		map = (FFlatVertex*)glMapBufferRange(GL_ARRAY_BUFFER, 0, vbo_shadowdata.Size() * sizeof(FFlatVertex), 
-			GL_MAP_WRITE_BIT|GL_MAP_FLUSH_EXPLICIT_BIT|GL_MAP_UNSYNCHRONIZED_BIT);
-	}
 }
 
 //==========================================================================
@@ -289,11 +286,6 @@ void FFlatVertexBuffer::MapVBO()
 
 void FFlatVertexBuffer::UnmapVBO()
 {
-	if (map != NULL)
-	{
-		glUnmapBuffer(GL_ARRAY_BUFFER);
-		map = NULL;
-	}
 }
 
 //==========================================================================
@@ -313,16 +305,11 @@ void FFlatVertexBuffer::UpdatePlaneVertices(sector_t *sec, int plane)
 		vt->z = splane.ZatPoint(vt->x, vt->y);
 		if (plane == sector_t::floor && sec->transdoor) vt->z -= 1;
 	}
-	if (gl.flags & RFL_MAP_BUFFER_RANGE)
+	if (vbo_arg > 0)
 	{
-		MapVBO();
-		if (map == NULL) return;	// Error
-		memcpy(&map[startvt], &vbo_shadowdata[startvt], countvt * sizeof(FFlatVertex));
-		glFlushMappedBufferRange(GL_ARRAY_BUFFER, startvt * sizeof(FFlatVertex), countvt * sizeof(FFlatVertex));
-	}
-	else
-	{
+		glBindBuffer(GL_ARRAY_BUFFER, vbo_id);
 		glBufferSubData(GL_ARRAY_BUFFER, startvt * sizeof(FFlatVertex), countvt * sizeof(FFlatVertex), &vbo_shadowdata[startvt]);
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
 	}
 }
 
