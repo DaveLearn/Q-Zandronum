@@ -985,17 +985,17 @@ void FDrawInfo::SetupFloodStencil(wallseg * ws)
 	glStencilOp(GL_KEEP,GL_KEEP,GL_INCR);		// increment stencil of valid pixels
 	glColorMask(0,0,0,0);						// don't write to the graphics buffer
 	gl_RenderState.EnableTexture(false);
-	glColor3f(1,1,1);
+	gles_Color3f(1,1,1);
 	glEnable(GL_DEPTH_TEST);
 	glDepthMask(true);
 
 	gl_RenderState.Apply();
-	glBegin(GL_TRIANGLE_FAN);
-	glVertex3f(ws->x1, ws->z1, ws->y1);
-	glVertex3f(ws->x1, ws->z2, ws->y1);
-	glVertex3f(ws->x2, ws->z2, ws->y2);
-	glVertex3f(ws->x2, ws->z1, ws->y2);
-	glEnd();
+	gles_Begin(GL_TRIANGLE_FAN);
+	gles_Vertex3f(ws->x1, ws->z1, ws->y1);
+	gles_Vertex3f(ws->x1, ws->z2, ws->y1);
+	gles_Vertex3f(ws->x2, ws->z2, ws->y2);
+	gles_Vertex3f(ws->x2, ws->z1, ws->y2);
+	gles_End();
 
 	glStencilFunc(GL_EQUAL,recursion+1,~0);		// draw sky into stencil
 	glStencilOp(GL_KEEP,GL_KEEP,GL_KEEP);		// this stage doesn't modify the stencil
@@ -1013,15 +1013,15 @@ void FDrawInfo::ClearFloodStencil(wallseg * ws)
 	glStencilOp(GL_KEEP,GL_KEEP,GL_DECR);
 	gl_RenderState.EnableTexture(false);
 	glColorMask(0,0,0,0);						// don't write to the graphics buffer
-	glColor3f(1,1,1);
+	gles_Color3f(1,1,1);
 
 	gl_RenderState.Apply();
-	glBegin(GL_TRIANGLE_FAN);
-	glVertex3f(ws->x1, ws->z1, ws->y1);
-	glVertex3f(ws->x1, ws->z2, ws->y1);
-	glVertex3f(ws->x2, ws->z2, ws->y2);
-	glVertex3f(ws->x2, ws->z1, ws->y2);
-	glEnd();
+	gles_Begin(GL_TRIANGLE_FAN);
+	gles_Vertex3f(ws->x1, ws->z1, ws->y1);
+	gles_Vertex3f(ws->x1, ws->z2, ws->y1);
+	gles_Vertex3f(ws->x2, ws->z2, ws->y2);
+	gles_Vertex3f(ws->x2, ws->z1, ws->y2);
+	gles_End();
 
 	// restore old stencil op.
 	glStencilOp(GL_KEEP,GL_KEEP,GL_KEEP);
@@ -1078,7 +1078,7 @@ void FDrawInfo::DrawFloodedPlane(wallseg * ws, float planez, sector_t * sec, boo
 
 	bool pushed = gl_SetPlaneTextureRotation(&plane, gltexture);
 
-	glBegin(GL_TRIANGLE_FAN);
+	gles_Begin(GL_TRIANGLE_FAN);
 	float prj_fac1 = (planez-fviewz)/(ws->z1-fviewz);
 	float prj_fac2 = (planez-fviewz)/(ws->z2-fviewz);
 
@@ -1094,24 +1094,24 @@ void FDrawInfo::DrawFloodedPlane(wallseg * ws, float planez, sector_t * sec, boo
 	float px4 = fviewx + prj_fac1 * (ws->x2-fviewx);
 	float py4 = fviewy + prj_fac1 * (ws->y2-fviewy);
 
-	glTexCoord2f(px1 / 64, -py1 / 64);
-	glVertex3f(px1, planez, py1);
+	gles_TexCoord2f(px1 / 64, -py1 / 64);
+	gles_Vertex3f(px1, planez, py1);
 
-	glTexCoord2f(px2 / 64, -py2 / 64);
-	glVertex3f(px2, planez, py2);
+	gles_TexCoord2f(px2 / 64, -py2 / 64);
+	gles_Vertex3f(px2, planez, py2);
 
-	glTexCoord2f(px3 / 64, -py3 / 64);
-	glVertex3f(px3, planez, py3);
+	gles_TexCoord2f(px3 / 64, -py3 / 64);
+	gles_Vertex3f(px3, planez, py3);
 
-	glTexCoord2f(px4 / 64, -py4 / 64);
-	glVertex3f(px4, planez, py4);
+	gles_TexCoord2f(px4 / 64, -py4 / 64);
+	gles_Vertex3f(px4, planez, py4);
 
-	glEnd();
+	gles_End();
 
 	if (pushed)
 	{
-		glPopMatrix();
-		glMatrixMode(GL_MODELVIEW);
+		gles_PopMatrix();
+		gles_MatrixMode(GLES_MODELVIEW);
 	}
 }
 

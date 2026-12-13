@@ -1240,6 +1240,27 @@ drawfullconsole:
 
 	cycles.Unclock();
 	FrameCycles = cycles;
+
+	// Development aid for renderer testing: "-autoshot N [file]" saves a
+	// screenshot after N rendered frames and quits.
+	{
+		static int autoshotFrames = -1;
+		static int framesDrawn = 0;
+		if (autoshotFrames < 0)
+		{
+			const char *v = Args->CheckValue("-autoshot");
+			autoshotFrames = v ? atoi(v) : 0;
+		}
+		if (autoshotFrames > 0 && ++framesDrawn == autoshotFrames)
+		{
+			int p = Args->CheckParm("-autoshot");
+			const char *file = (p && p + 2 < Args->NumArgs() && Args->GetArg(p + 2)[0] != '-' && Args->GetArg(p + 2)[0] != '+')
+				? Args->GetArg(p + 2) : NULL;
+			M_ScreenShot(file);
+			Printf("autoshot: saved after %d frames\n", framesDrawn);
+			exit(0);
+		}
+	}
 }
 
 //==========================================================================

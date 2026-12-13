@@ -299,18 +299,20 @@ if( X64 )
 	set( NO_ASM ON )
 endif( X64 )
 
-# Check if we have OpenGL
+# The GL renderer targets OpenGL ES 3.0 (WebGL2 in the browser).
 # [BB] Only if necessary
 if( NOT NO_GL )
-	if( NOT OPENGL_FOUND )
-		message( FATAL_ERROR "OpenGL is required for building." )
-	endif( NOT OPENGL_FOUND )
-	if( NOT OPENGL_GLU_FOUND )
-		message( FATAL_ERROR "OpenGL GLU is required for building." )
-	endif( NOT OPENGL_GLU_FOUND )
-	
-	set( ZDOOM_LIBS ${ZDOOM_LIBS} ${OPENGL_LIBRARIES} )
-	include_directories( ${OPENGL_INCLUDE_DIR} )
+	if( EMSCRIPTEN )
+		set( CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2" )
+	else( EMSCRIPTEN )
+		find_path( GLES3_INCLUDE_DIR GLES3/gl3.h )
+		find_library( GLESV2_LIBRARY GLESv2 )
+		if( NOT GLES3_INCLUDE_DIR OR NOT GLESV2_LIBRARY )
+			message( FATAL_ERROR "OpenGL ES 3 headers and libGLESv2 are required for building." )
+		endif( NOT GLES3_INCLUDE_DIR OR NOT GLESV2_LIBRARY )
+		include_directories( ${GLES3_INCLUDE_DIR} )
+		set( ZDOOM_LIBS ${ZDOOM_LIBS} ${GLESV2_LIBRARY} )
+	endif( EMSCRIPTEN )
 endif( NOT NO_GL )
 
 if( NOT NO_FMOD )
@@ -734,12 +736,6 @@ endif( NOT NO_SOUND )
 
 if( APPLE )
 	include_directories( "${GLEW_INCLUDE_DIR}" )
-elseif( NOT EMSCRIPTEN AND NOT WIN32 AND NOT NO_GL )
-	# Linux uses GLEW's headers for GL types and enums. Function pointers
-	# are loaded by the engine itself (gl/api/gl_api.h).
-	find_package( GLEW REQUIRED )
-	include_directories( ${GLEW_INCLUDE_DIRS} )
-	set( ZDOOM_LIBS ${ZDOOM_LIBS} ${GLEW_LIBRARIES} )
 endif( APPLE )
 
 # Start defining source files for ZDoom
@@ -895,7 +891,6 @@ endif( DYN_FLUIDSYNTH )
 # [BB] Only complile the gl sources, if we want GL support.
 if( NOT NO_GL )
 	set( GL_SOURCES
-		gl/api/gl_api.cpp
 		gl/data/gl_sections.cpp
 		gl/data/gl_data.cpp
 		gl/data/gl_portaldata.cpp
@@ -944,6 +939,7 @@ if( NOT NO_GL )
 		gl/shaders/gl_shader.cpp
 		gl/shaders/gl_texshader.cpp
 		gl/system/gl_interface.cpp
+		gl/system/gl_gles3.cpp
 		gl/system/gl_framebuffer.cpp
 		gl/system/gl_menu.cpp
 		gl/system/gl_wipe.cpp

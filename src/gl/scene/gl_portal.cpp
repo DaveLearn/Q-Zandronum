@@ -113,19 +113,17 @@ void GLPortal::BeginScene()
 //==========================================================================
 void GLPortal::ClearScreen()
 {
-	bool multi = !!glIsEnabled(GL_MULTISAMPLE);
-	glMatrixMode(GL_MODELVIEW);
-	glPushMatrix();
-	glMatrixMode(GL_PROJECTION);
-	glPushMatrix();
+	gles_MatrixMode(GLES_MODELVIEW);
+	gles_PushMatrix();
+	gles_MatrixMode(GLES_PROJECTION);
+	gles_PushMatrix();
 	screen->Begin2D(false);
 	screen->Dim(0, 1.f, 0, 0, SCREENWIDTH, SCREENHEIGHT);
 	glEnable(GL_DEPTH_TEST);
-	glMatrixMode(GL_PROJECTION);
-	glPopMatrix();
-	glMatrixMode(GL_MODELVIEW);
-	glPopMatrix();
-	if (multi) glEnable(GL_MULTISAMPLE);
+	gles_MatrixMode(GLES_PROJECTION);
+	gles_PopMatrix();
+	gles_MatrixMode(GLES_MODELVIEW);
+	gles_PopMatrix();
 	gl_RenderState.Set2DMode(false);
 }
 
@@ -147,18 +145,18 @@ void GLPortal::DrawPortalStencil()
 	{
 		// Cap the stencil at the top and bottom 
 		// (cheap ass version)
-		glBegin(GL_TRIANGLE_FAN);
-		glVertex3f(-32767.0f,32767.0f,-32767.0f);
-		glVertex3f(-32767.0f,32767.0f, 32767.0f);
-		glVertex3f( 32767.0f,32767.0f, 32767.0f);
-		glVertex3f( 32767.0f,32767.0f,-32767.0f);
-		glEnd();
-		glBegin(GL_TRIANGLE_FAN);
-		glVertex3f(-32767.0f,-32767.0f,-32767.0f);
-		glVertex3f(-32767.0f,-32767.0f, 32767.0f);
-		glVertex3f( 32767.0f,-32767.0f, 32767.0f);
-		glVertex3f( 32767.0f,-32767.0f,-32767.0f);
-		glEnd();
+		gles_Begin(GL_TRIANGLE_FAN);
+		gles_Vertex3f(-32767.0f,32767.0f,-32767.0f);
+		gles_Vertex3f(-32767.0f,32767.0f, 32767.0f);
+		gles_Vertex3f( 32767.0f,32767.0f, 32767.0f);
+		gles_Vertex3f( 32767.0f,32767.0f,-32767.0f);
+		gles_End();
+		gles_Begin(GL_TRIANGLE_FAN);
+		gles_Vertex3f(-32767.0f,-32767.0f,-32767.0f);
+		gles_Vertex3f(-32767.0f,-32767.0f, 32767.0f);
+		gles_Vertex3f( 32767.0f,-32767.0f, 32767.0f);
+		gles_Vertex3f( 32767.0f,-32767.0f,-32767.0f);
+		gles_End();
 	}
 }
 
@@ -187,7 +185,7 @@ bool GLPortal::Start(bool usestencil, bool doquery)
 		glStencilOp(GL_KEEP,GL_KEEP,GL_INCR);		// increment stencil of valid pixels
 		glColorMask(0,0,0,0);						// don't write to the graphics buffer
 		gl_RenderState.EnableTexture(false);
-		glColor3f(1,1,1);
+		gles_Color3f(1,1,1);
 		glDepthFunc(GL_LESS);
 		gl_RenderState.Apply();
 
@@ -203,7 +201,7 @@ bool GLPortal::Start(bool usestencil, bool doquery)
 				if (!QueryObject) glGenQueries(1, &QueryObject);
 				if (QueryObject) 
 				{
-					glBeginQuery(GL_SAMPLES_PASSED_ARB, QueryObject);
+					glBeginQuery(GL_ANY_SAMPLES_PASSED, QueryObject);
 				}
 				else doquery = false;	// some kind of error happened
 					
@@ -213,14 +211,14 @@ bool GLPortal::Start(bool usestencil, bool doquery)
 
 			if (doquery && gl.flags&RFL_OCCLUSION_QUERY)
 			{
-				glEndQuery(GL_SAMPLES_PASSED_ARB);
+				glEndQuery(GL_ANY_SAMPLES_PASSED);
 			}
 
 			// Clear Z-buffer
 			glStencilFunc(GL_EQUAL,recursion+1,~0);		// draw sky into stencil
 			glStencilOp(GL_KEEP,GL_KEEP,GL_KEEP);		// this stage doesn't modify the stencil
 			glDepthMask(true);							// enable z-buffer again
-			glDepthRange(1,1);
+			glDepthRangef(1,1);
 			glDepthFunc(GL_ALWAYS);
 			DrawPortalStencil();
 
@@ -228,13 +226,13 @@ bool GLPortal::Start(bool usestencil, bool doquery)
 			gl_RenderState.EnableTexture(true);
 			glDepthFunc(GL_LESS);
 			glColorMask(1,1,1,1);
-			glDepthRange(0,1);
+			glDepthRangef(0,1);
 
 			if (doquery && gl.flags&RFL_OCCLUSION_QUERY)
 			{
 				GLuint sampleCount;
 
-				glGetQueryObjectuiv(QueryObject, GL_QUERY_RESULT_ARB, &sampleCount);
+				glGetQueryObjectuiv(QueryObject, GL_QUERY_RESULT, &sampleCount);
 
 				if (sampleCount==0) 	// not visible
 				{
@@ -280,8 +278,8 @@ bool GLPortal::Start(bool usestencil, bool doquery)
 		}
 	}
 	// The clip plane from the previous portal must be deactivated for this one.
-	clipsave = glIsEnabled(GL_CLIP_PLANE0+renderdepth-1);
-	if (clipsave) glDisable(GL_CLIP_PLANE0+renderdepth-1);
+	clipsave = gles_IsClipPlaneEnabled(renderdepth-1);
+	if (clipsave) gles_EnableClipPlane(renderdepth-1, false);
 
 	// save viewpoint
 	savedviewx=viewx;
@@ -341,7 +339,7 @@ void GLPortal::End(bool usestencil)
 
 	PortalAll.Clock();
 	GLRenderer->mCurrentPortal = NextPortal;
-	if (clipsave) glEnable (GL_CLIP_PLANE0+renderdepth-1);
+	if (clipsave) gles_EnableClipPlane(renderdepth-1, true);
 	if (usestencil)
 	{
 		if (needdepth) FDrawInfo::EndDrawInfo();
@@ -355,16 +353,16 @@ void GLPortal::End(bool usestencil)
 		in_area=savedviewarea;
 		GLRenderer->SetupView(viewx, viewy, viewz, viewangle, !!(MirrorFlag&1), !!(PlaneMirrorFlag&1));
 
-		glColor4f(1,1,1,1);
+		gles_Color4f(1,1,1,1);
 		glColorMask(0,0,0,0);						// no graphics
-		glColor3f(1,1,1);
+		gles_Color3f(1,1,1);
 		gl_RenderState.EnableTexture(false);
 		gl_RenderState.Apply();
 
 		if (needdepth) 
 		{
 			// first step: reset the depth buffer to max. depth
-			glDepthRange(1,1);							// always
+			glDepthRangef(1,1);							// always
 			glDepthFunc(GL_ALWAYS);						// write the farthest depth value
 			DrawPortalStencil();
 		}
@@ -375,7 +373,7 @@ void GLPortal::End(bool usestencil)
 		
 		// second step: restore the depth buffer to the previous values and reset the stencil
 		glDepthFunc(GL_LEQUAL);
-		glDepthRange(0,1);
+		glDepthRangef(0,1);
 		glStencilOp(GL_KEEP,GL_KEEP,GL_DECR);
 		glStencilFunc(GL_EQUAL,recursion,~0);		// draw sky into stencil
 		DrawPortalStencil();
@@ -414,9 +412,9 @@ void GLPortal::End(bool usestencil)
 		// This draws a valid z-buffer into the stencil's contents to ensure it
 		// doesn't get overwritten by the level's geometry.
 
-		glColor4f(1,1,1,1);
+		gles_Color4f(1,1,1,1);
 		glDepthFunc(GL_LEQUAL);
-		glDepthRange(0,1);
+		glDepthRangef(0,1);
 		glColorMask(0,0,0,0);						// no graphics
 		gl_RenderState.EnableTexture(false);
 		DrawPortalStencil();
@@ -614,7 +612,7 @@ void GLSkyboxPortal::DrawContents()
 
 	PlaneMirrorMode=0;
 
-	glDisable(GL_DEPTH_CLAMP_NV);
+	// (Depth clamp isn't available in GLES3 / WebGL2.)
 
 	viewx = origin->PrevX + FixedMul(r_TicFrac, origin->x - origin->PrevX);
 	viewy = origin->PrevY + FixedMul(r_TicFrac, origin->y - origin->PrevY);
@@ -644,7 +642,6 @@ void GLSkyboxPortal::DrawContents()
 	GLRenderer->DrawScene();
 	origin->flags&=~MF_JUSTHIT;
 	inskybox=false;
-	glEnable(GL_DEPTH_CLAMP_NV);
 	skyboxrecursion--;
 
 	PlaneMirrorMode=old_pm;
@@ -779,14 +776,14 @@ void GLPlaneMirrorPortal::DrawContents()
 	GLRenderer->SetupView(viewx, viewy, viewz, viewangle, !!(MirrorFlag&1), !!(PlaneMirrorFlag&1));
 	ClearClipper();
 
-	glEnable(GL_CLIP_PLANE0+renderdepth);
+	gles_EnableClipPlane(renderdepth, true);
 	// This only works properly for non-sloped planes so don't bother with the math.
 	//double d[4]={origin->a/65536., origin->c/65536., origin->b/65536., FIXED2FLOAT(origin->d)};
 	double d[4]={0, static_cast<double>(PlaneMirrorMode), 0, FIXED2FLOAT(origin->d)};
-	glClipPlane(GL_CLIP_PLANE0+renderdepth, d);
+	gles_ClipPlane(renderdepth, d);
 
 	GLRenderer->DrawScene();
-	glDisable(GL_CLIP_PLANE0+renderdepth);
+	gles_EnableClipPlane(renderdepth, false);
 	PlaneMirrorFlag--;
 	PlaneMirrorMode=old_pm;
 }
@@ -1000,21 +997,21 @@ void GLHorizonPortal::DrawContents()
 	{
 		for(float y=-32768+vy; y<32768+vy;y+=4096)
 		{
-			glBegin(GL_TRIANGLE_FAN);
+			gles_Begin(GL_TRIANGLE_FAN);
 
-			glTexCoord2f(x/64, -y/64);
-			glVertex3f(x, z, y);
+			gles_TexCoord2f(x/64, -y/64);
+			gles_Vertex3f(x, z, y);
 
-			glTexCoord2f(x/64 + 64, -y/64);
-			glVertex3f(x + 4096, z, y);
+			gles_TexCoord2f(x/64 + 64, -y/64);
+			gles_Vertex3f(x + 4096, z, y);
 
-			glTexCoord2f(x/64 + 64, -y/64 - 64);
-			glVertex3f(x + 4096, z, y + 4096);
+			gles_TexCoord2f(x/64 + 64, -y/64 - 64);
+			gles_Vertex3f(x + 4096, z, y + 4096);
 
-			glTexCoord2f(x/64, -y/64 - 64);
-			glVertex3f(x, z, y + 4096);
+			gles_TexCoord2f(x/64, -y/64 - 64);
+			gles_Vertex3f(x, z, y + 4096);
 
-			glEnd();
+			gles_End();
 
 		}
 	}
@@ -1026,39 +1023,39 @@ void GLHorizonPortal::DrawContents()
 	// Since I can't draw into infinity there can always be a
 	// small gap
 
-	glBegin(GL_TRIANGLE_STRIP);
+	gles_Begin(GL_TRIANGLE_STRIP);
 
-	glTexCoord2f(512.f, 0);
-	glVertex3f(-32768+vx, z, -32768+vy);
-	glTexCoord2f(512.f, tz);
-	glVertex3f(-32768+vx, vz, -32768+vy);
+	gles_TexCoord2f(512.f, 0);
+	gles_Vertex3f(-32768+vx, z, -32768+vy);
+	gles_TexCoord2f(512.f, tz);
+	gles_Vertex3f(-32768+vx, vz, -32768+vy);
 
-	glTexCoord2f(-512.f, 0);
-	glVertex3f(-32768+vx, z,  32768+vy);
-	glTexCoord2f(-512.f, tz);
-	glVertex3f(-32768+vx, vz,  32768+vy);
+	gles_TexCoord2f(-512.f, 0);
+	gles_Vertex3f(-32768+vx, z,  32768+vy);
+	gles_TexCoord2f(-512.f, tz);
+	gles_Vertex3f(-32768+vx, vz,  32768+vy);
 
-	glTexCoord2f(512.f, 0);
-	glVertex3f( 32768+vx, z,  32768+vy);
-	glTexCoord2f(512.f, tz);
-	glVertex3f( 32768+vx, vz,  32768+vy);
+	gles_TexCoord2f(512.f, 0);
+	gles_Vertex3f( 32768+vx, z,  32768+vy);
+	gles_TexCoord2f(512.f, tz);
+	gles_Vertex3f( 32768+vx, vz,  32768+vy);
 
-	glTexCoord2f(-512.f, 0);
-	glVertex3f( 32768+vx, z, -32768+vy);
-	glTexCoord2f(-512.f, tz);
-	glVertex3f( 32768+vx, vz, -32768+vy);
+	gles_TexCoord2f(-512.f, 0);
+	gles_Vertex3f( 32768+vx, z, -32768+vy);
+	gles_TexCoord2f(-512.f, tz);
+	gles_Vertex3f( 32768+vx, vz, -32768+vy);
 
-	glTexCoord2f(512.f, 0);
-	glVertex3f(-32768+vx, z, -32768+vy);
-	glTexCoord2f(512.f, tz);
-	glVertex3f(-32768+vx, vz, -32768+vy);
+	gles_TexCoord2f(512.f, 0);
+	gles_Vertex3f(-32768+vx, z, -32768+vy);
+	gles_TexCoord2f(512.f, tz);
+	gles_Vertex3f(-32768+vx, vz, -32768+vy);
 
-	glEnd();
+	gles_End();
 
 	if (pushed)
 	{
-		glPopMatrix();
-		glMatrixMode(GL_MODELVIEW);
+		gles_PopMatrix();
+		gles_MatrixMode(GLES_MODELVIEW);
 	}
 
 	PortalAll.Unclock();

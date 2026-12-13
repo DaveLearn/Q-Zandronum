@@ -282,13 +282,10 @@ FVoxelVertexBuffer::~FVoxelVertexBuffer()
 
 void FVoxelVertexBuffer::BindVBO()
 {
-	glBindBuffer(GL_ARRAY_BUFFER, vbo_id);
+	// Only used with RFL_GL_40, which the GLES3 renderer never sets, so
+	// voxels are drawn through the immediate-mode path instead.
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_id);
-	glVertexPointer(3,GL_FLOAT, sizeof(FVoxelVertex), &VVO->x);
-	glTexCoordPointer(2,GL_FLOAT, sizeof(FVoxelVertex), &VVO->u);
-	glEnableClientState(GL_VERTEX_ARRAY);
-	glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-	glEnableClientState(GL_INDEX_ARRAY);
+	gles_SetVertexSource(vbo_id, sizeof(FVoxelVertex), (int)(intptr_t)&VVO->x, (int)(intptr_t)&VVO->u);
 }
 
 
@@ -522,20 +519,20 @@ void FVoxelModel::RenderFrame(FTexture * skin, int frame, int cm, int translatio
 		if (mVBO != NULL)
 		{
 			mVBO->BindVBO();
-			glDrawElements(GL_QUADS, mIndices.Size(), mVBO->IsInt()? GL_UNSIGNED_INT:GL_UNSIGNED_SHORT, 0);
+			glDrawElements(GLES_QUADS, mIndices.Size(), mVBO->IsInt()? GL_UNSIGNED_INT:GL_UNSIGNED_SHORT, 0);
 			GLRenderer->mVBO->BindVBO();
 			return;
 		}
 	}
 
-	glBegin(GL_QUADS);
+	gles_Begin(GLES_QUADS);
 	for(unsigned i=0;i < mIndices.Size(); i++)
 	{
 		FVoxelVertex *vert = &mVertices[mIndices[i]];
-		glTexCoord2fv(&vert->u);
-		glVertex3fv(&vert->x);
+		gles_TexCoord2fv(&vert->u);
+		gles_Vertex3fv(&vert->x);
 	}
-	glEnd();
+	gles_End();
 }
 
 //===========================================================================

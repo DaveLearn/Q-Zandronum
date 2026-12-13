@@ -108,11 +108,11 @@ FLightBuffer::~FLightBuffer()
 
 void FLightBuffer::BindTextures(int texunit1, int texunit2)
 {
-	glActiveTexture(texunit1);
+	gles_ActiveTexture(texunit1);
 	glBindTexture(GL_TEXTURE_BUFFER, mIDtex_RGB);
-	glActiveTexture(texunit2);
+	gles_ActiveTexture(texunit2);
 	glBindTexture(GL_TEXTURE_BUFFER, mIDtex_Position);
-	glActiveTexture(GL_TEXTURE0);
+	gles_ActiveTexture(GL_TEXTURE0);
 }
 
 
@@ -233,9 +233,9 @@ void FLightIndexBuffer::SendBuffer()
 
 void FLightIndexBuffer::BindTexture(int texunit1)
 {
-	glActiveTexture(texunit1);
+	gles_ActiveTexture(texunit1);
 	glBindTexture(GL_TEXTURE_BUFFER, mIDTexture);
-	glActiveTexture(GL_TEXTURE0);
+	gles_ActiveTexture(GL_TEXTURE0);
 }
 
 

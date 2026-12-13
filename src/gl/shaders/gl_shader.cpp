@@ -121,6 +121,19 @@ bool FShader::Load(const char * name, const char * vert_prog_lump, const char * 
 			}
 		}
 
+		// GLSL 1.20 (engine shaders and mods' replacements) -> GLSL ES 3.00.
+		vp_comb = gles_TranslateShader(vp_comb, false);
+		fp_comb = gles_TranslateShader(fp_comb, true);
+		if (const char *dumpdir = getenv("GLES_DUMP_SHADERS"))
+		{
+			// Debug aid: write the translated sources to inspect compile errors.
+			FString base; base.Format("%s/%s", dumpdir, name);
+			for (char *c = base.LockBuffer() + strlen(dumpdir) + 1; *c; c++) if (*c == ':' || *c == '+' || *c == '/') *c = '_';
+			base.UnlockBuffer();
+			if (FILE *f = fopen((base + ".vp").GetChars(), "w")) { fputs(vp_comb.GetChars(), f); fclose(f); }
+			if (FILE *f = fopen((base + ".fp").GetChars(), "w")) { fputs(fp_comb.GetChars(), f); fclose(f); }
+		}
+
 		hVertProg = glCreateShader(GL_VERTEX_SHADER);
 		hFragProg = glCreateShader(GL_FRAGMENT_SHADER);	
 
@@ -142,6 +155,7 @@ bool FShader::Load(const char * name, const char * vert_prog_lump, const char * 
 		glAttachShader(hShader, hVertProg);
 		glAttachShader(hShader, hFragProg);
 
+		gles_BindAttribLocations(hShader);
 		glBindAttribLocation(hShader, VATTR_GLOWDISTANCE, "glowdistance");
 		glBindAttribLocation(hShader, VATTR_FOGPARAMS, "fogparams");
 		glBindAttribLocation(hShader, VATTR_LIGHTLEVEL, "lightlevel_in"); // Korshun.
@@ -166,7 +180,7 @@ bool FShader::Load(const char * name, const char * vert_prog_lump, const char * 
 			error << "Linking:\n" << buffer << "\n";
 		}
 		int linked;
-		glGetObjectParameteriv(hShader, GL_LINK_STATUS, &linked);
+		glGetProgramiv(hShader, GL_LINK_STATUS, &linked);
 		if (linked == 0)
 		{
 			// only print message if there's an error.
@@ -191,12 +205,12 @@ bool FShader::Load(const char * name, const char * vert_prog_lump, const char * 
 		glowbottomcolor_index = glGetUniformLocation(hShader, "bottomglowcolor");
 		glowtopcolor_index = glGetUniformLocation(hShader, "topglowcolor");
 		
-		glUseProgram(hShader);
+		gles_UseProgram(hShader);
 
 		int texture_index = glGetUniformLocation(hShader, "texture2");
 		if (texture_index > 0) glUniform1i(texture_index, 1);
 
-		glUseProgram(0);
+		gles_UseProgram(0);
 		return !!linked;
 	}
 	return false;
@@ -329,8 +343,7 @@ FShaderContainer::FShaderContainer(const char *ShaderName, const char *ShaderPat
 						shader[i] = NULL;
 						continue;
 					}
-					// this can't be in the shader code due to ATI strangeness.
-					str = "#version 120\n#extension GL_EXT_gpu_shader4 : enable\n";
+					// The GLSL ES version line is added by gles_TranslateShader.
 					if (gl.MaxLights() == 128) str += "#define MAXLIGHTS128\n";
 				}
 				if ((i&8) == 0)
@@ -610,7 +623,7 @@ void FShaderManager::SetActiveShader(FShader *sh)
 	// shadermodel needs to be tested here because without it UseProgram will be NULL.
 	if (gl.shadermodel > 0 && mActiveShader != sh)
 	{
-		glUseProgram(sh == NULL? 0 : sh->GetHandle());
+		gles_UseProgram(sh == NULL? 0 : sh->GetHandle());
 		mActiveShader = sh;
 	}
 }

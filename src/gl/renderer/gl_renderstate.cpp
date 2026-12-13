@@ -289,6 +289,8 @@ void FRenderState::Apply(bool forcenoshader)
 
 	if (forcenoshader || !ApplyShader())
 	{
+		// No engine shader: the GLES3 core's default program stands in for
+		// the fixed-function pipeline. Its state is set here.
 		GLRenderer->mShaderManager->SetActiveShader(NULL);
 		if (mTextureMode != ffTextureMode)
 		{
@@ -296,55 +298,18 @@ void FRenderState::Apply(bool forcenoshader)
 		}
 		if (mTextureEnabled != ffTextureEnabled)
 		{
-			if ((ffTextureEnabled = mTextureEnabled)) glEnable(GL_TEXTURE_2D);
-			else glDisable(GL_TEXTURE_2D);
+			gles_SetTextureEnabled((ffTextureEnabled = mTextureEnabled));
 		}
-		if (mFogEnabled != ffFogEnabled)
+		if (mFogEnabled != ffFogEnabled || (mFogEnabled && (ffFogColor != mFogColor || ffFogDensity != mFogDensity)))
 		{
-			if ((ffFogEnabled = mFogEnabled)) 
-			{
-				glEnable(GL_FOG);
-			}
-			else glDisable(GL_FOG);
-		}
-		if (mFogEnabled)
-		{
-			if (ffFogColor != mFogColor)
-			{
-				ffFogColor = mFogColor;
-				GLfloat FogColor[4]={mFogColor.r/255.0f,mFogColor.g/255.0f,mFogColor.b/255.0f,0.0f};
-				glFogfv(GL_FOG_COLOR, FogColor);
-			}
-			if (ffFogDensity != mFogDensity)
-			{
-				glFogf(GL_FOG_DENSITY, mFogDensity/64000.f);
-				ffFogDensity=mFogDensity;
-			}
+			ffFogEnabled = mFogEnabled;
+			ffFogColor = mFogColor;
+			ffFogDensity = mFogDensity;
+			gles_SetFog(mFogEnabled, mFogColor.r/255.0f, mFogColor.g/255.0f, mFogColor.b/255.0f, mFogDensity/64000.f);
 		}
 		if (mSpecialEffect != ffSpecialEffect)
 		{
-			switch (ffSpecialEffect)
-			{
-			case EFF_SPHEREMAP:
-				glDisable(GL_TEXTURE_GEN_T);
-				glDisable(GL_TEXTURE_GEN_S);
-
-			default:
-				break;
-			}
-			switch (mSpecialEffect)
-			{
-			case EFF_SPHEREMAP:
-				// Use sphere mapping for this
-				glEnable(GL_TEXTURE_GEN_T);
-				glEnable(GL_TEXTURE_GEN_S);
-				glTexGeni(GL_S,GL_TEXTURE_GEN_MODE,GL_SPHERE_MAP);
-				glTexGeni(GL_T,GL_TEXTURE_GEN_MODE,GL_SPHERE_MAP);
-				break;
-
-			default:
-				break;
-			}
+			gles_SetSphereMap(mSpecialEffect == EFF_SPHEREMAP);
 			ffSpecialEffect = mSpecialEffect;
 		}
 	}

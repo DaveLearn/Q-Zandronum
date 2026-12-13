@@ -154,12 +154,12 @@ void FGLRenderer::DrawPSprite (player_t * player,pspdef_t *psp,fixed_t sx, fixed
 		gl_RenderState.AlphaFunc(GL_GEQUAL, 0.f);
 	}
 	gl_RenderState.Apply();
-	glBegin(GL_TRIANGLE_STRIP);
-	glTexCoord2f(fU1, fV1); glVertex2f(x1,y1);
-	glTexCoord2f(fU1, fV2); glVertex2f(x1,y2);
-	glTexCoord2f(fU2, fV1); glVertex2f(x2,y1);
-	glTexCoord2f(fU2, fV2); glVertex2f(x2,y2);
-	glEnd();
+	gles_Begin(GL_TRIANGLE_STRIP);
+	gles_TexCoord2f(fU1, fV1); gles_Vertex2f(x1,y1);
+	gles_TexCoord2f(fU1, fV2); gles_Vertex2f(x1,y2);
+	gles_TexCoord2f(fU2, fV1); gles_Vertex2f(x2,y1);
+	gles_TexCoord2f(fU2, fV2); gles_Vertex2f(x2,y2);
+	gles_End();
 	gl_RenderState.AlphaFunc(GL_GEQUAL, 0.5f);
 }
 
@@ -421,7 +421,7 @@ void FGLRenderer::DrawTargeterSprites()
 	gl_RenderState.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	gl_RenderState.AlphaFunc(GL_GEQUAL,gl_mask_sprite_threshold);
 	gl_RenderState.BlendEquation(GL_FUNC_ADD);
-	glColor3f(1.0f,1.0f,1.0f);
+	gles_Color3f(1.0f,1.0f,1.0f);
 	gl_RenderState.SetTextureMode(TM_MODULATE);
 
 	// The Targeter's sprites are always drawn normally.

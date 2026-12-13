@@ -180,7 +180,7 @@ void GLSprite::Draw(int pass)
 			}
 
 			gl_RenderState.AlphaFunc(GL_GEQUAL, gl_mask_sprite_threshold);
-			glColor4f(0.2f,0.2f,0.2f,fuzzalpha);
+			gles_Color4f(0.2f,0.2f,0.2f,fuzzalpha);
 			additivefog = true;
 		}
 		else if (RenderStyle.BlendOp == STYLEOP_Add && RenderStyle.DestAlpha == STYLEALPHA_One)
@@ -298,23 +298,23 @@ void GLSprite::Draw(int pass)
 			v4 = Vector(x2, z2, y2);
 		}
 
-		glBegin(GL_TRIANGLE_STRIP);
+		gles_Begin(GL_TRIANGLE_STRIP);
 		if (gltexture)
 		{
-			glTexCoord2f(ul, vt); glVertex3fv(&v1[0]);
-			glTexCoord2f(ur, vt); glVertex3fv(&v2[0]);
-			glTexCoord2f(ul, vb); glVertex3fv(&v3[0]);
-			glTexCoord2f(ur, vb); glVertex3fv(&v4[0]);
+			gles_TexCoord2f(ul, vt); gles_Vertex3fv(&v1[0]);
+			gles_TexCoord2f(ur, vt); gles_Vertex3fv(&v2[0]);
+			gles_TexCoord2f(ul, vb); gles_Vertex3fv(&v3[0]);
+			gles_TexCoord2f(ur, vb); gles_Vertex3fv(&v4[0]);
 		}
 		else	// Particle
 		{
-			glVertex3fv(&v1[0]);
-			glVertex3fv(&v2[0]);
-			glVertex3fv(&v3[0]);
-			glVertex3fv(&v4[0]);
+			gles_Vertex3fv(&v1[0]);
+			gles_Vertex3fv(&v2[0]);
+			gles_Vertex3fv(&v3[0]);
+			gles_Vertex3fv(&v4[0]);
 		}
 
-		glEnd();
+		gles_End();
 
 		if (foglayer)
 		{
@@ -325,22 +325,22 @@ void GLSprite::Draw(int pass)
 			gl_RenderState.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 			gl_RenderState.Apply(hw_styleflags == STYLEHW_NoAlphaTest);
 
-			glBegin(GL_TRIANGLE_STRIP);
+			gles_Begin(GL_TRIANGLE_STRIP);
 			if (gltexture)
 			{
-				glTexCoord2f(ul, vt); glVertex3fv(&v1[0]);
-				glTexCoord2f(ur, vt); glVertex3fv(&v2[0]);
-				glTexCoord2f(ul, vb); glVertex3fv(&v3[0]);
-				glTexCoord2f(ur, vb); glVertex3fv(&v4[0]);
+				gles_TexCoord2f(ul, vt); gles_Vertex3fv(&v1[0]);
+				gles_TexCoord2f(ur, vt); gles_Vertex3fv(&v2[0]);
+				gles_TexCoord2f(ul, vb); gles_Vertex3fv(&v3[0]);
+				gles_TexCoord2f(ur, vb); gles_Vertex3fv(&v4[0]);
 			}
 			else	// Particle
 			{
-				glVertex3fv(&v1[0]);
-				glVertex3fv(&v2[0]);
-				glVertex3fv(&v3[0]);
-				glVertex3fv(&v4[0]);
+				gles_Vertex3fv(&v1[0]);
+				gles_Vertex3fv(&v2[0]);
+				gles_Vertex3fv(&v3[0]);
+				gles_Vertex3fv(&v4[0]);
 			}
-			glEnd();
+			gles_End();
 
 		}
 	}
@@ -354,7 +354,7 @@ void GLSprite::Draw(int pass)
 		gl_RenderState.EnableTexture(false);
 		gl_RenderState.Apply(true);
 		PalEntry p = actor->hitboxColor;
-		glColor3f(p.r, p.g, p.b);
+		gles_Color3f(p.r, p.g, p.b);
 
 		int scales[14][6] = {
 			// bottom
@@ -369,34 +369,34 @@ void GLSprite::Draw(int pass)
 
 		// General hitbox
 		for (int i = 0; i < 12; i++) {
-			glBegin(GL_LINES);
-			glVertex3f(
+			gles_Begin(GL_LINES);
+			gles_Vertex3f(
 				FIXED2FLOAT(actor->x + actor->radius * scales[i][0]),
 				FIXED2FLOAT(actor->z + actor->height * scales[i][1]),
 				FIXED2FLOAT(actor->y + actor->radius * scales[i][2])
 			);
-			glVertex3f(
+			gles_Vertex3f(
 				FIXED2FLOAT(actor->x + actor->radius * scales[i][3]),
 				FIXED2FLOAT(actor->z + actor->height * scales[i][4]),
 				FIXED2FLOAT(actor->y + actor->radius * scales[i][5])
 			);
-			glEnd();
+			gles_End();
 		}
 
 		// projectilepassheight
 		for (int i = 12; i < 14; i++) {
-			glBegin(GL_LINES);
-			glVertex3f(
+			gles_Begin(GL_LINES);
+			gles_Vertex3f(
 				FIXED2FLOAT(actor->x + actor->radius * scales[i][0]),
 				FIXED2FLOAT(actor->z + actor->projectilepassheight),
 				FIXED2FLOAT(actor->y + actor->radius * scales[i][2])
 			);
-			glVertex3f(
+			gles_Vertex3f(
 				FIXED2FLOAT(actor->x + actor->radius * scales[i][3]),
 				FIXED2FLOAT(actor->z + actor->projectilepassheight),
 				FIXED2FLOAT(actor->y + actor->radius * scales[i][5])
 			);
-			glEnd();
+			gles_End();
 		}
 	}
 

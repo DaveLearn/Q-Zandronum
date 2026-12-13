@@ -363,7 +363,7 @@ void GLWall::DrawDecal(DBaseDecal *decal)
 
 	if (loadAlpha)
 	{
-		glColor4f(red, green, blue, a);
+		gles_Color4f(red, green, blue, a);
 
 		if (glset.lightmode == 8)
 		{
@@ -399,13 +399,13 @@ void GLWall::DrawDecal(DBaseDecal *decal)
 	else gl_RenderState.AlphaFunc(GL_GREATER, 0.f);
 
 	gl_RenderState.Apply();
-	glBegin(GL_TRIANGLE_FAN);
+	gles_Begin(GL_TRIANGLE_FAN);
 	for(i=0;i<4;i++)
 	{
-		glTexCoord2f(dv[i].u,dv[i].v);
-		glVertex3f(dv[i].x,dv[i].z,dv[i].y);
+		gles_TexCoord2f(dv[i].u,dv[i].v);
+		gles_Vertex3f(dv[i].x,dv[i].z,dv[i].y);
 	}
-	glEnd();
+	gles_End();
 	rendered_decals++;
 	gl_RenderState.SetFog(fc,-1);
 	gl_RenderState.SetDynLight(0,0,0);

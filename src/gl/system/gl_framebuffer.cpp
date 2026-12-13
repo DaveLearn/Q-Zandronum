@@ -119,6 +119,11 @@ void OpenGLFrameBuffer::InitializeState()
 	static bool first=true;
 
 	gl_LoadExtensions();
+	{
+		int dw, dh;
+		GetDrawableSize(&dw, &dh);
+		gles_SetupBackbuffer(GetWidth(), GetTrueHeight(), dw, dh);
+	}
 	Super::InitializeState();
 	if (first)
 	{
@@ -136,31 +141,17 @@ void OpenGLFrameBuffer::InitializeState()
 		}
 	}
 	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-	glClearDepth(1.0f);
+	glClearDepthf(1.0f);
 	glDepthFunc(GL_LESS);
-	glShadeModel(GL_SMOOTH);
 
+	// GLES3 has no fixed-function state (alpha test, fog, texture enables,
+	// smoothing hints, depth clamp): the GLES3 core's shaders handle those.
 	glEnable(GL_DITHER);
-	glEnable(GL_ALPHA_TEST);
 	glDisable(GL_CULL_FACE);
 	glDisable(GL_POLYGON_OFFSET_FILL);
-	glEnable(GL_POLYGON_OFFSET_LINE);
 	glEnable(GL_BLEND);
-	glEnable(GL_DEPTH_CLAMP_NV);
 	glDisable(GL_DEPTH_TEST);
-	glEnable(GL_TEXTURE_2D);
-	glDisable(GL_LINE_SMOOTH);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	glHint(GL_LINE_SMOOTH_HINT, GL_NICEST);
-	glHint(GL_POLYGON_SMOOTH_HINT, GL_NICEST);
-	glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_NICEST);
-
-	// This was to work around a bug in some older driver. Probably doesn't make sense anymore.
-	glEnable(GL_FOG);
-	glDisable(GL_FOG);
-
-	glHint(GL_FOG_HINT, GL_FASTEST);
-	glFogi(GL_FOG_MODE, GL_EXP);
 
 
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -386,29 +377,23 @@ FNativePalette *OpenGLFrameBuffer::CreatePalette(FRemapTable *remap)
 //==========================================================================
 bool OpenGLFrameBuffer::Begin2D(bool)
 {
-	glMatrixMode(GL_MODELVIEW);
-	glLoadIdentity();
-	glMatrixMode(GL_PROJECTION);
-	glLoadIdentity();
-	glOrtho(
-		(GLdouble) 0,
-		(GLdouble) GetWidth(), 
-		(GLdouble) GetHeight(), 
-		(GLdouble) 0,
-		(GLdouble) -1.0, 
-		(GLdouble) 1.0 
+	gles_MatrixMode(GLES_MODELVIEW);
+	gles_LoadIdentity();
+	gles_MatrixMode(GLES_PROJECTION);
+	gles_LoadIdentity();
+	gles_Ortho(
+		(double) 0,
+		(double) GetWidth(), 
+		(double) GetHeight(), 
+		(double) 0,
+		(double) -1.0, 
+		(double) 1.0 
 		);
 	glDisable(GL_DEPTH_TEST);
 
-	// Korshun: ENABLE AUTOMAP ANTIALIASING!!!
-	if (gl_aalines)
-		glEnable(GL_LINE_SMOOTH);
-	else
-	{
-		glDisable(GL_MULTISAMPLE);
-		glDisable(GL_LINE_SMOOTH);
-		glLineWidth(1.0);
-	}
+	// Korshun: automap antialiasing used GL_LINE_SMOOTH, which GLES3 doesn't
+	// have; lines are always drawn 1 pixel wide and rely on context MSAA.
+	glLineWidth(1.0);
 
 	if (GLRenderer != NULL)
 			GLRenderer->Begin2D();
@@ -528,9 +513,7 @@ void OpenGLFrameBuffer::GetScreenshotBuffer(const BYTE *&buffer, int &pitch, ESS
 	ReleaseScreenshotBuffer();
 	ScreenshotBuffer = new BYTE[w * h * 3];
 
-	glPixelStorei(GL_PACK_ALIGNMENT, 1);
-	glReadPixels(0,(GetTrueHeight() - GetHeight()) / 2,w,h,GL_RGB,GL_UNSIGNED_BYTE,ScreenshotBuffer);
-	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+	gles_ReadPixelsRGB(0,(GetTrueHeight() - GetHeight()) / 2,w,h,ScreenshotBuffer);
 	pitch = -w*3;
 	color_type = SS_RGB;
 	buffer = ScreenshotBuffer + w * 3 * (h - 1);

@@ -94,12 +94,12 @@ bool gl_SetPlaneTextureRotation(const GLSectorPlane * secplane, FMaterial * glte
 		float xscale2=64.f/gltexture->TextureWidth(GLUSE_TEXTURE);
 		float yscale2=64.f/gltexture->TextureHeight(GLUSE_TEXTURE);
 
-		glMatrixMode(GL_TEXTURE);
-		glPushMatrix();
-		glScalef(xscale1 ,yscale1,1.0f);
-		glTranslatef(uoffs,voffs,0.0f);
-		glScalef(xscale2 ,yscale2,1.0f);
-		glRotatef(angle,0.0f,0.0f,1.0f);
+		gles_MatrixMode(GLES_TEXTURE);
+		gles_PushMatrix();
+		gles_Scalef(xscale1 ,yscale1,1.0f);
+		gles_Translatef(uoffs,voffs,0.0f);
+		gles_Scalef(xscale2 ,yscale2,1.0f);
+		gles_Rotatef(angle,0.0f,0.0f,1.0f);
 		return true;
 	}
 	return false;
@@ -151,7 +151,7 @@ void GLFlat::DrawSubsectorLights(subsector_t * sub, int pass)
 		draw_dlightf++;
 
 		// Render the light
-		glBegin(GL_TRIANGLE_FAN);
+		gles_Begin(GL_TRIANGLE_FAN);
 		for(k = 0, v = sub->firstline; k < sub->numlines; k++, v++)
 		{
 			vertex_t *vt = v->v1;
@@ -159,12 +159,12 @@ void GLFlat::DrawSubsectorLights(subsector_t * sub, int pass)
 
 			t1.Set(vt->fx, zc, vt->fy);
 			Vector nearToVert = t1 - nearPt;
-			glTexCoord2f( (nearToVert.Dot(right) * scale) + 0.5f, (nearToVert.Dot(up) * scale) + 0.5f);
+			gles_TexCoord2f( (nearToVert.Dot(right) * scale) + 0.5f, (nearToVert.Dot(up) * scale) + 0.5f);
 
-			glVertex3f(vt->fx, zc, vt->fy);
+			gles_Vertex3f(vt->fx, zc, vt->fy);
 		}
 
-		glEnd();
+		gles_End();
 		node = node->nextLight;
 	}
 }
@@ -238,16 +238,16 @@ bool GLFlat::SetupSubsectorLights(bool lightsapplied, subsector_t * sub)
 
 void GLFlat::DrawSubsector(subsector_t * sub)
 {
-	glBegin(GL_TRIANGLE_FAN);
+	gles_Begin(GL_TRIANGLE_FAN);
 
 	for(unsigned int k=0; k<sub->numlines; k++)
 	{
 		vertex_t *vt = sub->firstline[k].v1;
-		glTexCoord2f(vt->fx/64.f, -vt->fy/64.f);
+		gles_TexCoord2f(vt->fx/64.f, -vt->fy/64.f);
 		float zc = plane.plane.ZatPoint(vt->fx, vt->fy) + dz;
-		glVertex3f(vt->fx, zc, vt->fy);
+		gles_Vertex3f(vt->fx, zc, vt->fy);
 	}
-	glEnd();
+	gles_End();
 
 	flatvertices += sub->numlines;
 	flatprimitives++;
@@ -274,7 +274,7 @@ void GLFlat::DrawSubsectors(int pass, bool istrans)
 	{
 		if (vboindex >= 0)
 		{
-			//glColor3f( 1.f,.5f,.5f);
+			//gles_Color3f( 1.f,.5f,.5f);
 			int index = vboindex;
 			for (int i=0; i<sector->subsectorcount; i++)
 			{
@@ -283,7 +283,7 @@ void GLFlat::DrawSubsectors(int pass, bool istrans)
 				if (gl_drawinfo->ss_renderflags[sub-subsectors]&renderflags || istrans)
 				{
 					if (pass == GLPASS_ALL) lightsapplied = SetupSubsectorLights(lightsapplied, sub);
-					glDrawArrays(GL_TRIANGLE_FAN, index, sub->numlines);
+					gles_DrawArrays(GL_TRIANGLE_FAN, index, sub->numlines);
 					flatvertices += sub->numlines;
 					flatprimitives++;
 				}
@@ -292,7 +292,7 @@ void GLFlat::DrawSubsectors(int pass, bool istrans)
 		}
 		else
 		{
-			//glColor3f( .5f,1.f,.5f); // these are for testing the VBO stuff.
+			//gles_Color3f( .5f,1.f,.5f); // these are for testing the VBO stuff.
 			// Draw the subsectors belonging to this sector
 			for (int i=0; i<sector->subsectorcount; i++)
 			{
@@ -363,8 +363,8 @@ void GLFlat::Draw(int pass)
 		DrawSubsectors(pass, false);
 		if (pushed) 
 		{
-			glPopMatrix();
-			glMatrixMode(GL_MODELVIEW);
+			gles_PopMatrix();
+			gles_MatrixMode(GLES_MODELVIEW);
 		}
 		break;
 	}
@@ -428,8 +428,8 @@ void GLFlat::Draw(int pass)
 			gl_RenderState.EnableBrightmap(true);
 			if (pushed)
 			{
-				glPopMatrix();
-				glMatrixMode(GL_MODELVIEW);
+				gles_PopMatrix();
+				gles_MatrixMode(GLES_MODELVIEW);
 			}
 		}
 		if (renderstyle==STYLE_Add) gl_RenderState.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

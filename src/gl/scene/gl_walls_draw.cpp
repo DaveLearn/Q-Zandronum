@@ -246,40 +246,40 @@ void GLWall::RenderWall(int textured, float * color2, ADynamicLight * light)
 
 	// the rest of the code is identical for textured rendering and lights
 
-	glBegin(GL_TRIANGLE_FAN);
+	gles_Begin(GL_TRIANGLE_FAN);
 
 	// lower left corner
 	if (glowing) glVertexAttrib2f(VATTR_GLOWDISTANCE, zceil[0] - zbottom[0], zbottom[0] - zfloor[0]);
-	if (textured&1) glTexCoord2f(tcs[0].u,tcs[0].v);
-	glVertex3f(glseg.x1,zbottom[0],glseg.y1);
+	if (textured&1) gles_TexCoord2f(tcs[0].u,tcs[0].v);
+	gles_Vertex3f(glseg.x1,zbottom[0],glseg.y1);
 
 	if (split && glseg.fracleft==0) SplitLeftEdge(tcs, glowing);
 
 	// upper left corner
 	if (glowing) glVertexAttrib2f(VATTR_GLOWDISTANCE, zceil[0] - ztop[0], ztop[0] - zfloor[0]);
-	if (textured&1) glTexCoord2f(tcs[1].u,tcs[1].v);
-	glVertex3f(glseg.x1,ztop[0],glseg.y1);
+	if (textured&1) gles_TexCoord2f(tcs[1].u,tcs[1].v);
+	gles_Vertex3f(glseg.x1,ztop[0],glseg.y1);
 
 	if (split && !(flags & GLWF_NOSPLITUPPER)) SplitUpperEdge(tcs, glowing);
 
 	// color for right side
-	if (color2) glColor4fv(color2);
+	if (color2) gles_Color4fv(color2);
 
 	// upper right corner
 	if (glowing) glVertexAttrib2f(VATTR_GLOWDISTANCE, zceil[1] - ztop[1], ztop[1] - zfloor[1]);
-	if (textured&1) glTexCoord2f(tcs[2].u,tcs[2].v);
-	glVertex3f(glseg.x2,ztop[1],glseg.y2);
+	if (textured&1) gles_TexCoord2f(tcs[2].u,tcs[2].v);
+	gles_Vertex3f(glseg.x2,ztop[1],glseg.y2);
 
 	if (split && glseg.fracright==1) SplitRightEdge(tcs, glowing);
 
 	// lower right corner
 	if (glowing) glVertexAttrib2f(VATTR_GLOWDISTANCE, zceil[1] - zbottom[1], zbottom[1] - zfloor[1]);
-	if (textured&1) glTexCoord2f(tcs[3].u,tcs[3].v); 
-	glVertex3f(glseg.x2,zbottom[1],glseg.y2);
+	if (textured&1) gles_TexCoord2f(tcs[3].u,tcs[3].v); 
+	gles_Vertex3f(glseg.x2,zbottom[1],glseg.y2);
 
 	if (split && !(flags & GLWF_NOSPLITLOWER)) SplitLowerEdge(tcs, glowing);
 
-	glEnd();
+	gles_End();
 
 	vertexcount+=4;
 
@@ -332,7 +332,7 @@ void GLWall::RenderFogBoundary()
 			gl_RenderState.EnableFog(false);
 			gl_RenderState.AlphaFunc(GL_GREATER,0);
 			glDepthFunc(GL_LEQUAL);
-			glColor4f(fc[0],fc[1],fc[2], fogd1);
+			gles_Color4f(fc[0],fc[1],fc[2], fogd1);
 			if (glset.lightmode == 8) glVertexAttrib1f(VATTR_LIGHTLEVEL, 1.0); // Korshun.
 
 			flags &= ~GLWF_GLOW;
@@ -359,7 +359,7 @@ void GLWall::RenderMirrorSurface()
 	// For the sphere map effect we need a normal of the mirror surface,
 	Vector v(glseg.y2-glseg.y1, 0 ,-glseg.x2+glseg.x1);
 	v.Normalize();
-	glNormal3fv(&v[0]);
+	gles_Normal3fv(&v[0]);
 
 	// Use sphere mapping for this
 	gl_RenderState.SetEffect(EFF_SPHEREMAP);

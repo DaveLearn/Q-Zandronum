@@ -308,6 +308,11 @@ bool SDLGLVideo::SetupPixelFormat(bool allowsoftware, int multisample)
 	SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE,  24 );
 	SDL_GL_SetAttribute( SDL_GL_STENCIL_SIZE,  8 );
 	SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER,  1 );
+	// The renderer targets OpenGL ES 3.0 (WebGL2 in the browser), so native
+	// builds ask for the same kind of context to behave identically.
+	SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES );
+	SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 3 );
+	SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 0 );
 	if (multisample > 0) {
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLEBUFFERS, 1 );
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, multisample );
@@ -376,6 +381,11 @@ SDLGLFB::SDLGLFB (void *, int width, int height, int, int, bool fullscreen)
 	}
 
 	m_supportsGamma = -1 != SDL_GetWindowGammaRamp(Screen, m_origGamma[0], m_origGamma[1], m_origGamma[2]);
+}
+
+void SDLGLFB::GetDrawableSize(int *w, int *h)
+{
+	SDL_GL_GetDrawableSize(Screen, w, h);
 }
 
 SDLGLFB::~SDLGLFB ()
@@ -479,6 +489,7 @@ void SDLGLFB::SwapBuffers()
 	}
 #endif
 
+	gles_Present();
 	SDL_GL_SwapWindow (Screen);
 }
 

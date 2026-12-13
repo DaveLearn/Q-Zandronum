@@ -61,6 +61,7 @@ public:
 
 //[C]
 	int GetTrueHeight() { return GetHeight();}
+	void GetDrawableSize(int *w, int *h);
 
 protected:
 	bool CanUpdate();

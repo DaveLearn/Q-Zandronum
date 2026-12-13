@@ -66,20 +66,11 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 
-//GL headers
-#if defined(__APPLE__)
-#include <GL/glew.h>
-#include <OpenGL/OpenGL.h>
-#elif defined(__unix__)
-#include <GL/glew.h>
-// #include "gl/api/glext.h" [AK] Commented this out to fix compile errors on Fedora.
-#else // !__APPLE__ && !__unix__
-#include <GL/gl.h>
-#include <GL/glu.h>
-#include "gl/api/glext.h"
-#include "gl/api/glcorearb.h"
-#endif
-#include "gl/api/gl_api.h"
+// GL headers: the renderer targets OpenGL ES 3.0 / WebGL2 only.
+// gl_gles3.h brings in <GLES3/gl3.h> plus the renderer's GLES3 core
+// (matrix stack, immediate-mode batcher, default program).
+#include "zstring.h"
+#include "gl/system/gl_gles3.h"
 
 #ifdef _WIN32
 #define DWORD WINDOWS_DWORD	// I don't want to depend on this throughout the GL code!

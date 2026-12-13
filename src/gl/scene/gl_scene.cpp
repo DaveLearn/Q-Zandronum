@@ -227,7 +227,7 @@ void FGLRenderer::SetViewport(GL_IRECT *bounds)
 		glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 	#endif
 
-	glEnable(GL_MULTISAMPLE);
+	// (GLES3: multisampling is a property of the context, not a toggle.)
 	glEnable(GL_DEPTH_TEST);
 	glEnable(GL_STENCIL_TEST);
 	glStencilFunc(GL_ALWAYS,0,~0);	// default stencil
@@ -261,13 +261,13 @@ void FGLRenderer::SetCameraPos(fixed_t viewx, fixed_t viewy, fixed_t viewz, angl
 
 void FGLRenderer::SetProjection(float fov, float ratio, float fovratio, float eyeShift) // [BB] Added eyeShift from GZ3Doom.
 {
-	glMatrixMode(GL_PROJECTION);
-	glLoadIdentity();
+	gles_MatrixMode(GLES_PROJECTION);
+	gles_LoadIdentity();
 
 	float fovy = 2 * RAD2DEG(atan(tan(DEG2RAD(fov) / 2) / fovratio));
 	// [BB] Added eyeShift from GZ3Doom.
 	if ( eyeShift == 0 )
-		gluPerspective(fovy, ratio, 5.f, 65536.f);
+		gles_Perspective(fovy, ratio, 5.f, 65536.f);
 	else
 	{
 		const float zNear = 5.0f;
@@ -279,10 +279,10 @@ void FGLRenderer::SetProjection(float fov, float ratio, float fovratio, float ey
 		float screenZ = 25.0;
 		float frustumShift = eyeShift * zNear / screenZ;
 
-		glFrustum( -fW - frustumShift, fW - frustumShift, 
+		gles_Frustum( -fW - frustumShift, fW - frustumShift, 
 			-fH, fH, 
 			zNear, zFar);
-		glTranslatef(-eyeShift, 0, 0);
+		gles_Translatef(-eyeShift, 0, 0);
 	}
 
 	gl_RenderState.Set2DMode(false);
@@ -298,25 +298,25 @@ void FGLRenderer::SetViewMatrix(bool mirror, bool planemirror)
 {
 	if (gl.shadermodel >= 4)
 	{
-		glActiveTexture(GL_TEXTURE7);
-		glMatrixMode(GL_TEXTURE);
-		glLoadIdentity();
+		gles_ActiveTexture(GL_TEXTURE7);
+		gles_MatrixMode(GLES_TEXTURE);
+		gles_LoadIdentity();
 	}
-	glActiveTexture(GL_TEXTURE0);
-	glMatrixMode(GL_TEXTURE);
-	glLoadIdentity();
+	gles_ActiveTexture(GL_TEXTURE0);
+	gles_MatrixMode(GLES_TEXTURE);
+	gles_LoadIdentity();
 
-	glMatrixMode(GL_MODELVIEW);
-	glLoadIdentity();
+	gles_MatrixMode(GLES_MODELVIEW);
+	gles_LoadIdentity();
 
 	float mult = mirror? -1:1;
 	float planemult = planemirror? -1:1;
 
-	glRotatef(GLRenderer->mAngles.Roll,  0.0f, 0.0f, 1.0f);
-	glRotatef(GLRenderer->mAngles.Pitch, 1.0f, 0.0f, 0.0f);
-	glRotatef(GLRenderer->mAngles.Yaw,   0.0f, mult, 0.0f);
-	glTranslatef( GLRenderer->mCameraPos.X * mult, -GLRenderer->mCameraPos.Z*planemult, -GLRenderer->mCameraPos.Y);
-	glScalef(-mult, planemult, 1);
+	gles_Rotatef(GLRenderer->mAngles.Roll,  0.0f, 0.0f, 1.0f);
+	gles_Rotatef(GLRenderer->mAngles.Pitch, 1.0f, 0.0f, 0.0f);
+	gles_Rotatef(GLRenderer->mAngles.Yaw,   0.0f, mult, 0.0f);
+	gles_Translatef( GLRenderer->mCameraPos.X * mult, -GLRenderer->mCameraPos.Z*planemult, -GLRenderer->mCameraPos.Y);
+	gles_Scalef(-mult, planemult, 1);
 }
 
 
@@ -482,7 +482,7 @@ void FGLRenderer::RenderScene(int recursion)
 		}
 
 		// third pass: modulated texture
-		glColor3f(1.0f, 1.0f, 1.0f);
+		gles_Color3f(1.0f, 1.0f, 1.0f);
 		gl_RenderState.BlendFunc(GL_DST_COLOR, GL_ZERO);
 		gl_RenderState.EnableFog(false);
 		glDepthFunc(GL_LEQUAL);
@@ -542,9 +542,7 @@ void FGLRenderer::RenderScene(int recursion)
 	// This will always be drawn like GLDL_PLAIN or GLDL_FOG, depending on the fog settings
 
 	// [BB] We may only do this when drawing the final eye.
-	GLint drawBuffer;
-	glGetIntegerv ( GL_DRAW_BUFFER, &drawBuffer );
-	if ( drawBuffer != GL_BACK_LEFT )
+	// (GLES3 renders mono only, so every pass is the final one.)
 	{
 		glDepthMask(false);							// don't write to Z-buffer!
 		gl_RenderState.EnableFog(true);
@@ -717,14 +715,14 @@ void FGLRenderer::DrawBlend(sector_t * viewsector)
 			gl_RenderState.AlphaFunc(GL_GEQUAL, 0.f);
 			gl_RenderState.EnableTexture(false);
 			gl_RenderState.BlendFunc(GL_DST_COLOR,GL_ZERO);
-			glColor4f(extra_red, extra_green, extra_blue, 1.0f);
+			gles_Color4f(extra_red, extra_green, extra_blue, 1.0f);
 			gl_RenderState.Apply(true);
-			glBegin(GL_TRIANGLE_STRIP);
-			glVertex2f( 0.0f, 0.0f);
-			glVertex2f( 0.0f, (float)SCREENHEIGHT);
-			glVertex2f( (float)SCREENWIDTH, 0.0f);
-			glVertex2f( (float)SCREENWIDTH, (float)SCREENHEIGHT);
-			glEnd();
+			gles_Begin(GL_TRIANGLE_STRIP);
+			gles_Vertex2f( 0.0f, 0.0f);
+			gles_Vertex2f( 0.0f, (float)SCREENHEIGHT);
+			gles_Vertex2f( (float)SCREENWIDTH, 0.0f);
+			gles_Vertex2f( (float)SCREENWIDTH, (float)SCREENHEIGHT);
+			gles_End();
 		}
 	}
 	else if (blendv.a)
@@ -754,14 +752,14 @@ void FGLRenderer::DrawBlend(sector_t * viewsector)
 		gl_RenderState.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		gl_RenderState.AlphaFunc(GL_GEQUAL, 0.f);
 		gl_RenderState.EnableTexture(false);
-		glColor4fv(blend);
+		gles_Color4fv(blend);
 		gl_RenderState.Apply(true);
-		glBegin(GL_TRIANGLE_STRIP);
-		glVertex2f( 0.0f, 0.0f);
-		glVertex2f( 0.0f, (float)SCREENHEIGHT);
-		glVertex2f( (float)SCREENWIDTH, 0.0f);
-		glVertex2f( (float)SCREENWIDTH, (float)SCREENHEIGHT);
-		glEnd();
+		gles_Begin(GL_TRIANGLE_STRIP);
+		gles_Vertex2f( 0.0f, 0.0f);
+		gles_Vertex2f( 0.0f, (float)SCREENHEIGHT);
+		gles_Vertex2f( (float)SCREENWIDTH, 0.0f);
+		gles_Vertex2f( (float)SCREENWIDTH, (float)SCREENHEIGHT);
+		gles_End();
 	}
 }
 
@@ -787,7 +785,6 @@ void FGLRenderer::EndDrawScene(sector_t * viewsector)
 	}
 
 	glDisable(GL_STENCIL_TEST);
-	glDisable(GL_POLYGON_SMOOTH);
 
 	gl_RenderState.EnableFog(false);
 	framebuffer->Begin2D(false);
@@ -803,7 +800,7 @@ void FGLRenderer::EndDrawScene(sector_t * viewsector)
 
 	// Restore standard rendering state
 	gl_RenderState.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	glColor3f(1.0f,1.0f,1.0f);
+	gles_Color3f(1.0f,1.0f,1.0f);
 	gl_RenderState.EnableTexture(true);
 	glDisable(GL_SCISSOR_TEST);
 }
@@ -880,12 +877,8 @@ void FGLRenderer::SetFixedColormap (player_t *player)
 
 sector_t * FGLRenderer::RenderViewpoint (AActor * camera, GL_IRECT * bounds, float fov, float ratio, float fovratio, bool mainview, bool toscreen)
 {       
-	// [BB] Check if stereo rendering is supported.
-	GLboolean supportsStereo = false;
-	GLboolean supportsBuffered = false;
-	glGetBooleanv(GL_STEREO, &supportsStereo);
-	glGetBooleanv(GL_DOUBLEBUFFER, &supportsBuffered);
-	const bool renderStereo = (supportsStereo && supportsBuffered && toscreen);
+	// [BB] Quad-buffered stereo doesn't exist in GLES3 / WebGL2.
+	const bool renderStereo = false;
 
 	sector_t * retval;
 	R_SetupFrame (camera);
@@ -940,7 +933,6 @@ sector_t * FGLRenderer::RenderViewpoint (AActor * camera, GL_IRECT * bounds, flo
 		float iod = 2.0; // intraocular distance
 
 		// Left eye
-		glDrawBuffer(GL_BACK_LEFT);
 		SetProjection(fov, ratio, fovratio, -iod/2);	// switch to perspective mode and set up clipper
 		clipper.Clear();
 		clipper.SafeAddClipRangeRealAngles(viewangle+a1, viewangle-a1);
@@ -948,13 +940,10 @@ sector_t * FGLRenderer::RenderViewpoint (AActor * camera, GL_IRECT * bounds, flo
 
 		// Right eye
 		SetViewport(bounds);
-		glDrawBuffer(GL_BACK_RIGHT);
 		SetProjection(fov, ratio, fovratio, +iod/2);	// switch to perspective mode and set up clipper
 		clipper.Clear();
 		clipper.SafeAddClipRangeRealAngles(viewangle+a1, viewangle-a1);
 		ProcessScene(toscreen);
-
-		glDrawBuffer(GL_BACK);
 	}
 
 	gl_frameCount++;	// This counter must be increased right before the interpolations are restored.
@@ -997,8 +986,8 @@ void FGLRenderer::RenderView (player_t* player)
 			GLboolean oldValue;
 			glGetBooleanv ( GL_DEPTH_TEST, &oldValue );
 			glEnable ( GL_DEPTH_TEST );
-			glBegin( GL_TRIANGLE_STRIP );
-			glEnd();
+			gles_Begin( GL_TRIANGLE_STRIP );
+			gles_End();
 			GLboolean valueTrue;
 			glGetBooleanv ( GL_DEPTH_TEST, &valueTrue );
 
@@ -1144,7 +1133,7 @@ void FGLRenderer::WriteSavePic (player_t *player, FILE *file, int width, int hei
 	glFlush();
 
 	byte * scr = (byte *)M_Malloc(width * height * 3);
-	glReadPixels(0,0,width, height,GL_RGB,GL_UNSIGNED_BYTE,scr);
+	gles_ReadPixelsRGB(0,0,width, height,scr);
 	M_CreatePNG (file, scr + ((height-1) * width * 3), NULL, SS_RGB, width, height, -width*3);
 	M_Free(scr);
 
