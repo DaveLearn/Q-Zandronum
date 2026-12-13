@@ -215,21 +215,94 @@ int FMD3Model::FindFrame(const char * name)
 	return -1;
 }
 
-void FMD3Model::RenderTriangles(MD3Surface * surf, MD3Vertex * vert)
+// Vertex layout uploaded to the GPU. Y and Z are swapped as the old
+// immediate-mode code did (model space -> engine GL space).
+struct MD3GPUVertex
 {
-	gl_RenderState.Apply();
-	gles_Begin(GL_TRIANGLES);
-	for(int i=0; i<surf->numTriangles;i++)
-	{
-		for(int j=0;j<3;j++)
-		{
-			int x = surf->tris[i].VertIndex[j];
+	float x, y, z;
+	float s, t;
+};
 
-			gles_TexCoord2fv(&surf->texcoords[x].s);
-			gles_Vertex3f(vert[x].x, vert[x].z, vert[x].y);
+// Draws one surface with the vertices of a keyframe (frameno >= 0, cached on
+// the GPU) or of an interpolated frame (frameno < 0, streamed).
+void FMD3Model::RenderTriangles(MD3Surface * surf, MD3Vertex * vert, int frameno)
+{
+	static TArray<MD3GPUVertex> scratch;
+	const int nv = surf->numVertices;
+
+	gl_RenderState.Apply();
+
+	if (surf->glIBO == 0)
+	{
+		glGenBuffers(1, &surf->glIBO);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, surf->glIBO);
+		const int ni = surf->numTriangles * 3;
+		surf->indices32 = nv > 65535;
+		if (surf->indices32)
+		{
+			TArray<unsigned int> idx;
+			idx.Resize(ni);
+			for (int i = 0; i < surf->numTriangles; i++)
+				for (int j = 0; j < 3; j++) idx[i*3 + j] = surf->tris[i].VertIndex[j];
+			glBufferData(GL_ELEMENT_ARRAY_BUFFER, ni * sizeof(unsigned int), &idx[0], GL_STATIC_DRAW);
 		}
+		else
+		{
+			TArray<unsigned short> idx;
+			idx.Resize(ni);
+			for (int i = 0; i < surf->numTriangles; i++)
+				for (int j = 0; j < 3; j++) idx[i*3 + j] = (unsigned short)surf->tris[i].VertIndex[j];
+			glBufferData(GL_ELEMENT_ARRAY_BUFFER, ni * sizeof(unsigned short), &idx[0], GL_STATIC_DRAW);
+		}
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 	}
-	gles_End();
+
+	auto fill = [&]()
+	{
+		scratch.Resize(nv);
+		for (int k = 0; k < nv; k++)
+		{
+			MD3GPUVertex &g = scratch[k];
+			g.x = vert[k].x; g.y = vert[k].z; g.z = vert[k].y;
+			g.s = surf->texcoords[k].s; g.t = surf->texcoords[k].t;
+		}
+	};
+
+	GLuint vbo;
+	intptr_t base;
+	if (frameno >= 0)
+	{
+		if (surf->glVBO == 0)
+		{
+			glGenBuffers(1, &surf->glVBO);
+			glBindBuffer(GL_ARRAY_BUFFER, surf->glVBO);
+			glBufferData(GL_ARRAY_BUFFER, (size_t)numFrames * nv * sizeof(MD3GPUVertex), NULL, GL_STATIC_DRAW);
+			surf->frameUploaded = new unsigned char[numFrames];
+			memset(surf->frameUploaded, 0, numFrames);
+		}
+		base = (intptr_t)frameno * nv * sizeof(MD3GPUVertex);
+		if (!surf->frameUploaded[frameno])
+		{
+			fill();
+			glBindBuffer(GL_ARRAY_BUFFER, surf->glVBO);
+			glBufferSubData(GL_ARRAY_BUFFER, base, nv * sizeof(MD3GPUVertex), &scratch[0]);
+			surf->frameUploaded[frameno] = 1;
+		}
+		vbo = surf->glVBO;
+	}
+	else
+	{
+		if (surf->glStreamVBO == 0) glGenBuffers(1, &surf->glStreamVBO);
+		fill();
+		glBindBuffer(GL_ARRAY_BUFFER, surf->glStreamVBO);
+		glBufferData(GL_ARRAY_BUFFER, nv * sizeof(MD3GPUVertex), &scratch[0], GL_STREAM_DRAW);
+		vbo = surf->glStreamVBO;
+		base = 0;
+	}
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+	gles_DrawElementsFrom(GL_TRIANGLES, vbo, sizeof(MD3GPUVertex), base, base + offsetof(MD3GPUVertex, s),
+		surf->glIBO, surf->numTriangles * 3, surf->indices32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT);
 }
 
 void FMD3Model::RenderFrame(FTexture * skin, int frameno, int cm, int translation)
@@ -266,7 +339,7 @@ void FMD3Model::RenderFrame(FTexture * skin, int frameno, int cm, int translatio
 		FMaterial * tex = FMaterial::ValidateTexture(surfaceSkin);
 
 		tex->Bind(cm, 0, translation);
-		RenderTriangles(surf, surf->vertices + frameno * surf->numVertices);
+		RenderTriangles(surf, surf->vertices + frameno * surf->numVertices, frameno);
 	}
 }
 
@@ -312,7 +385,7 @@ void FMD3Model::RenderFrameInterpolated(FTexture * skin, int frameno, int framen
 			// [BB] Apparently RenderTriangles doesn't use nx, ny, nz, so don't interpolate them.
 		}
 
-		RenderTriangles(surf, verticesInterpolated);
+		RenderTriangles(surf, verticesInterpolated, -1);
 
 		delete[] verticesInterpolated;
 	}

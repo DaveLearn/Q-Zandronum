@@ -93,6 +93,11 @@ inline void gles_Normal3fv(const float *n) { gles_Normal3f(n[0], n[1], n[2]); }
 void gles_SetVertexSource(GLuint vbo, int stride, int posoffset, int uvoffset);
 void gles_DrawArrays(GLenum mode, int first, int count);
 
+// Indexed draw from a buffer pair the caller owns (models). Doesn't change
+// the vertex source set with gles_SetVertexSource.
+void gles_DrawElementsFrom(GLenum mode, GLuint vbo, int stride, intptr_t posoffset, intptr_t uvoffset,
+	GLuint ibo, int count, GLenum indextype);
+
 // Program tracking. Use these instead of glUseProgram so the matrices and
 // clip plane get uploaded to the right program. Program 0 means "no engine
 // shader": the default fixed-function replacement program is used.

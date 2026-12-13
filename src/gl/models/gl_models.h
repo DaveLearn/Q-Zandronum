@@ -196,11 +196,22 @@ class FMD3Model : public FModel
 		MD3TexCoord * texcoords;
 		MD3Vertex * vertices;
 
+		// GPU copies (GLES3): an index buffer for the triangles, a static
+		// vertex buffer holding every keyframe (filled the first time each
+		// frame is drawn) and a stream buffer for interpolated frames.
+		// The buffers live as long as the model, i.e. the whole session.
+		unsigned int glVBO, glIBO, glStreamVBO;
+		unsigned char *frameUploaded;
+		bool indices32;
+
 		MD3Surface()
 		{
 			tris=NULL;
 			vertices=NULL;
 			texcoords=NULL;
+			glVBO = glIBO = glStreamVBO = 0;
+			frameUploaded = NULL;
+			indices32 = false;
 		}
 
 		~MD3Surface()
@@ -209,6 +220,7 @@ class FMD3Model : public FModel
 			if (vertices) delete [] vertices;
 			if (texcoords) delete [] texcoords;
 			if (skins) delete [] skins;
+			if (frameUploaded) delete [] frameUploaded;
 		}
 	};
 
@@ -227,7 +239,7 @@ class FMD3Model : public FModel
 	MD3Frame * frames;
 	MD3Surface * surfaces;
 
-	void RenderTriangles(MD3Surface * surf, MD3Vertex * vert);
+	void RenderTriangles(MD3Surface * surf, MD3Vertex * vert, int frameno);
 
 public:
 	FMD3Model() { }

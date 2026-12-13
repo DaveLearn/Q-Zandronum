@@ -19,6 +19,10 @@
 #include "gl/system/gl_gles3.h"
 #include "gl/system/gl_interface.h"
 
+// Per-frame statistics (GLES_STATS=1 prints them every two seconds).
+static struct { unsigned batches, batchverts, arraydraws, useprogram, uniforms; } Stats;
+
+
 //==========================================================================
 //
 // 4x4 matrices, column-major like desktop GL
@@ -342,6 +346,7 @@ void gles_UseProgram(GLuint program)
 	if (CurrentInfo == NULL || CurrentInfo->id != actual)
 	{
 		glUseProgram(actual);
+		Stats.useprogram++;
 		CurrentInfo = GetProgramInfo(actual);
 	}
 }
@@ -1117,6 +1122,8 @@ static GLenum BatchMode;
 static bool InBatch;
 static GLESVertex Current = { 0,0,0, 0,0, {255,255,255,255}, 0,0,1, 0,0 };
 static GLuint StreamVBO;
+static const unsigned STREAM_CAPACITY = 1 << 17;	// vertices (~6 MB)
+static unsigned StreamPos = STREAM_CAPACITY;		// forces allocation on first use
 
 // Which vertex layout the position/texcoord attributes currently point at.
 enum { SOURCE_NONE, SOURCE_STREAM, SOURCE_EXTERNAL };
@@ -1187,10 +1194,33 @@ void gles_End()
 
 	PrepareDraw();
 
+	// Batches are appended to one large stream buffer and drawn with a
+	// vertex offset, so the attribute layout is set once rather than per
+	// batch. When the buffer is full its storage is orphaned (the driver
+	// keeps the old one alive for in-flight draws) and writing restarts at 0.
 	glBindBuffer(GL_ARRAY_BUFFER, StreamVBO);
-	// Orphan the old storage so the driver doesn't stall on in-flight draws.
-	glBufferData(GL_ARRAY_BUFFER, count * sizeof(GLESVertex), NULL, GL_STREAM_DRAW);
-	glBufferSubData(GL_ARRAY_BUFFER, 0, count * sizeof(GLESVertex), data);
+	// Stream mode. "ring" appends to one big buffer; "orphan" gives every
+	// batch fresh storage. Native drivers are fastest with the ring (about
+	// 2x), but WebGL stalls when a buffer that earlier draws in the frame
+	// still use is written again, so the browser build orphans (12 -> 55 fps
+	// measured). GLES_STREAM=ring|orphan overrides the default.
+	static int orphanEveryBatch = -1;
+	if (orphanEveryBatch < 0)
+	{
+		const char *m = getenv("GLES_STREAM");
+#ifdef __EMSCRIPTEN__
+		orphanEveryBatch = !(m && !strcmp(m, "ring"));
+#else
+		orphanEveryBatch = m && !strcmp(m, "orphan");
+#endif
+	}
+	if (orphanEveryBatch || StreamPos + count > STREAM_CAPACITY)
+	{
+		unsigned size = orphanEveryBatch ? count : (count > STREAM_CAPACITY ? count : STREAM_CAPACITY);
+		glBufferData(GL_ARRAY_BUFFER, size * sizeof(GLESVertex), NULL, GL_STREAM_DRAW);
+		StreamPos = 0;
+	}
+	glBufferSubData(GL_ARRAY_BUFFER, StreamPos * sizeof(GLESVertex), count * sizeof(GLESVertex), data);
 
 	if (BoundSource != SOURCE_STREAM)
 	{
@@ -1207,8 +1237,16 @@ void gles_End()
 		BoundSource = SOURCE_STREAM;
 	}
 
-	glDrawArrays(mode, 0, count);
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	glDrawArrays(mode, StreamPos, count);
+	StreamPos += count;
+	Stats.batches++;
+	Stats.batchverts += count;
+	if (getenv("GLES_STATS") && count >= 2000)
+	{
+		static unsigned lastreport;
+		unsigned now = I_MSTime();
+		if (now - lastreport > 2000) { lastreport = now; Printf("GLES big batch: mode %u, %u verts\n", mode, count); }
+	}
 }
 
 void gles_SetVertexSource(GLuint vbo, int stride, int posoffset, int uvoffset)
@@ -1240,6 +1278,30 @@ void gles_DrawArrays(GLenum mode, int first, int count)
 	glVertexAttrib4f(GLES_ATTR_COLOR, Current.c[0]/255.f, Current.c[1]/255.f, Current.c[2]/255.f, Current.c[3]/255.f);
 	glVertexAttrib3f(GLES_ATTR_NORMAL, Current.nx, Current.ny, Current.nz);
 	glDrawArrays(mode, first, count);
+	Stats.arraydraws++;
+}
+
+void gles_DrawElementsFrom(GLenum mode, GLuint vbo, int stride, intptr_t posoffset, intptr_t uvoffset,
+	GLuint ibo, int count, GLenum indextype)
+{
+	PrepareDraw();
+	glBindBuffer(GL_ARRAY_BUFFER, vbo);
+	glVertexAttribPointer(GLES_ATTR_POSITION, 3, GL_FLOAT, GL_FALSE, stride, (void*)posoffset);
+	glVertexAttribPointer(GLES_ATTR_TEXCOORD, 2, GL_FLOAT, GL_FALSE, stride, (void*)uvoffset);
+	glEnableVertexAttribArray(GLES_ATTR_POSITION);
+	glEnableVertexAttribArray(GLES_ATTR_TEXCOORD);
+	glDisableVertexAttribArray(GLES_ATTR_COLOR);
+	glDisableVertexAttribArray(GLES_ATTR_NORMAL);
+	glDisableVertexAttribArray(GLES_ATTR_TEXCOORD1);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	BoundSource = SOURCE_NONE;	// the next stream or external draw rebinds its own layout
+
+	glVertexAttrib4f(GLES_ATTR_COLOR, Current.c[0]/255.f, Current.c[1]/255.f, Current.c[2]/255.f, Current.c[3]/255.f);
+	glVertexAttrib3f(GLES_ATTR_NORMAL, Current.nx, Current.ny, Current.nz);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
+	glDrawElements(mode, count, indextype, NULL);
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+	Stats.arraydraws++;
 }
 
 //==========================================================================
@@ -1302,8 +1364,28 @@ void gles_BindDefaultFramebuffer()
 	glBindFramebuffer(GL_FRAMEBUFFER, Backbuffer.fbo);
 }
 
+void gles_FrameStats()
+{
+	static int enabled = -1;
+	static unsigned frames, lastms;
+	static double sums[5];
+	if (enabled < 0) enabled = getenv("GLES_STATS") != NULL;
+	if (!enabled) return;
+	frames++;
+	sums[0] += Stats.batches; sums[1] += Stats.batchverts; sums[2] += Stats.arraydraws; sums[3] += Stats.useprogram;
+	memset(&Stats, 0, sizeof(Stats));
+	unsigned now = I_MSTime();
+	if (now - lastms >= 2000)
+	{
+		Printf("GLES stats: %.1f fps, per frame: %.0f batches (%.0f verts), %.0f VBO draws, %.0f program switches\n",
+			frames * 1000.0 / (now - lastms), sums[0]/frames, sums[1]/frames, sums[2]/frames, sums[3]/frames);
+		frames = 0; lastms = now; memset(sums, 0, sizeof(sums));
+	}
+}
+
 void gles_Present()
 {
+	gles_FrameStats();
 	if (!Backbuffer.fbo) return;
 
 	// Fit the backbuffer into the drawable, keeping its aspect ratio.
@@ -1379,6 +1461,7 @@ void gles_Init()
 	Fixed.dirty = true;
 
 	glGenBuffers(1, &StreamVBO);
+	StreamPos = STREAM_CAPACITY;
 	DefaultProgram = BuildDefaultProgram();
 	gles_UseProgram(0);
 }

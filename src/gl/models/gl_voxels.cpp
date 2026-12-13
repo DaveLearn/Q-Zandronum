@@ -214,56 +214,54 @@ class FVoxelVertexBuffer : public FVertexBuffer
 {
 	unsigned int ibo_id;
 	bool isint;
+	int numindices;
 
 public:
 	FVoxelVertexBuffer(TArray<FVoxelVertex> &verts, TArray<unsigned int> &indices);
 	~FVoxelVertexBuffer();
-	void BindVBO();
-	bool IsInt() const { return isint; }
+	void BindVBO() {}
+	void Draw();
 };
-
 
 //===========================================================================
 //
-// 
+// Uploads the voxel mesh once. The mesh is built from quads; GLES3 has no
+// GL_QUADS, so each quad (a,b,c,d) becomes triangles (a,b,c) and (a,c,d).
 //
 //===========================================================================
 
 FVoxelVertexBuffer::FVoxelVertexBuffer(TArray<FVoxelVertex> &verts, TArray<unsigned int> &indices)
 {
-	ibo_id = 0;
-	// [BB] The voxel vertex buffer seems to require OGL 4.
-	if ( (gl.flags&RFL_VBO) && (gl.flags&RFL_GL_40) )
+	glGenBuffers(1, &ibo_id);
+
+	glBindBuffer(GL_ARRAY_BUFFER, vbo_id);
+	glBufferData(GL_ARRAY_BUFFER, verts.Size() * sizeof(FVoxelVertex), &verts[0], GL_STATIC_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+	TArray<unsigned int> tris;
+	tris.Resize((indices.Size() / 4) * 6);
+	for (unsigned q = 0, t = 0; q + 3 < indices.Size(); q += 4)
 	{
-		glGenBuffers(1, &ibo_id);
-
-		glBindBuffer(GL_ARRAY_BUFFER, vbo_id);
-		glBufferData(GL_ARRAY_BUFFER, verts.Size() * sizeof(FVoxelVertex), &verts[0], GL_STATIC_DRAW);
-		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_id);
-		if (verts.Size() > 65535)
-		{
-			glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.Size() * sizeof(unsigned int), &indices[0], GL_STATIC_DRAW);
-			isint = true;
-		}
-		else
-		{
-			unsigned short *sbuffer = new unsigned short[indices.Size()];
-			for(unsigned i=0;i<indices.Size();i++)
-			{
-				sbuffer[i] = (unsigned short)indices[i];
-			}
-			glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.Size() * sizeof(unsigned short), sbuffer, GL_STATIC_DRAW);
-			delete [] sbuffer;
-			isint = false;
-		}
+		tris[t++] = indices[q]; tris[t++] = indices[q+1]; tris[t++] = indices[q+2];
+		tris[t++] = indices[q]; tris[t++] = indices[q+2]; tris[t++] = indices[q+3];
 	}
-}
+	numindices = tris.Size();
 
-//===========================================================================
-//
-// 
-//
-//===========================================================================
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_id);
+	isint = verts.Size() > 65535;
+	if (isint)
+	{
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, tris.Size() * sizeof(unsigned int), &tris[0], GL_STATIC_DRAW);
+	}
+	else
+	{
+		TArray<unsigned short> sbuffer;
+		sbuffer.Resize(tris.Size());
+		for (unsigned i = 0; i < tris.Size(); i++) sbuffer[i] = (unsigned short)tris[i];
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, sbuffer.Size() * sizeof(unsigned short), &sbuffer[0], GL_STATIC_DRAW);
+	}
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+}
 
 FVoxelVertexBuffer::~FVoxelVertexBuffer()
 {
@@ -273,22 +271,11 @@ FVoxelVertexBuffer::~FVoxelVertexBuffer()
 	}
 }
 
-//===========================================================================
-//
-// 
-//
-//===========================================================================
-#define VVO ((FVoxelVertex*)NULL)
-
-void FVoxelVertexBuffer::BindVBO()
+void FVoxelVertexBuffer::Draw()
 {
-	// Only used with RFL_GL_40, which the GLES3 renderer never sets, so
-	// voxels are drawn through the immediate-mode path instead.
-	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_id);
-	gles_SetVertexSource(vbo_id, sizeof(FVoxelVertex), (int)(intptr_t)&VVO->x, (int)(intptr_t)&VVO->u);
+	gles_DrawElementsFrom(GL_TRIANGLES, vbo_id, sizeof(FVoxelVertex), offsetof(FVoxelVertex, x), offsetof(FVoxelVertex, u),
+		ibo_id, numindices, isint ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT);
 }
-
-
 
 //===========================================================================
 //
@@ -468,11 +455,7 @@ bool FVoxelModel::Load(const char * fn, int lumpnum, const char * buffer, int le
 
 void FVoxelModel::MakeGLData()
 {
-	// [BB] The voxel vertex buffer seems to require OGL 4.
-	if ( (gl.flags&RFL_VBO) && (gl.flags&RFL_GL_40) )
-	{
-		mVBO = new FVoxelVertexBuffer(mVertices, mIndices);
-	}
+	mVBO = new FVoxelVertexBuffer(mVertices, mIndices);
 }
 
 //===========================================================================
@@ -518,9 +501,7 @@ void FVoxelModel::RenderFrame(FTexture * skin, int frame, int cm, int translatio
 		if (mVBO == NULL) MakeGLData();
 		if (mVBO != NULL)
 		{
-			mVBO->BindVBO();
-			glDrawElements(GLES_QUADS, mIndices.Size(), mVBO->IsInt()? GL_UNSIGNED_INT:GL_UNSIGNED_SHORT, 0);
-			GLRenderer->mVBO->BindVBO();
+			mVBO->Draw();
 			return;
 		}
 	}
