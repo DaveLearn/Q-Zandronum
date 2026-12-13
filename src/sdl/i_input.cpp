@@ -12,6 +12,7 @@
 #include <SDL.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include <emscripten/html5.h>
 #endif
 #include <ctype.h>
 #include "doomtype.h"
@@ -33,6 +34,8 @@
 #include "s_sound.h"
 // [BB] New #includes.
 #include "chat.h"
+#include "textures/textures.h"
+#include "gi.h"
 #include "network.h"
 
 static void I_CheckGUICapture ();
@@ -44,6 +47,22 @@ static bool WindowHasFocus = true;
 
 // Relative motion collected from SDL_MOUSEMOTION since the last MouseRead.
 static int MouseAccumX, MouseAccumY;
+
+#ifdef __EMSCRIPTEN__
+// Browser mouse policy: the game only listens to the mouse while the page
+// has captured it with pointer lock (the page requests that on a click; Esc
+// releases it). Under pointer lock the system cursor is hidden, so menus and
+// the console get a virtual cursor moved by mouse motion and drawn by
+// I_DrawBrowserCursor.
+static bool PointerLocked;
+static int VCursorX = -1, VCursorY = -1;
+
+static bool BrowserPointerLocked ()
+{
+	EmscriptenPointerlockChangeEvent status;
+	return emscripten_get_pointerlock_status (&status) == EMSCRIPTEN_RESULT_SUCCESS && status.isActive;
+}
+#endif
 
 extern int paused;
 
@@ -268,6 +287,26 @@ static void I_CheckNativeMouse ()
 {
 	bool wantNative = !WindowHasFocus || (!use_mouse || GUICapture || paused || demoplayback || !inGame());
 
+#ifdef __EMSCRIPTEN__
+	bool locked = BrowserPointerLocked ();
+	if (locked != PointerLocked)
+	{
+		PointerLocked = locked;
+		// Relative mode makes SDL report movement deltas under pointer lock.
+		SDL_SetRelativeMouseMode (locked ? SDL_TRUE : SDL_FALSE);
+		MouseAccumX = MouseAccumY = 0;
+	}
+	// Mouse look only while captured and actually in the game.
+	wantNative = wantNative || !PointerLocked;
+	if (wantNative != NativeMouse)
+	{
+		NativeMouse = wantNative;
+		MouseAccumX = MouseAccumY = 0;
+		if (wantNative) FlushDIKState (KEY_MOUSE1, KEY_MOUSE8);
+	}
+	return;
+#endif
+
 	if (wantNative != NativeMouse)
 	{
 		NativeMouse = wantNative;
@@ -433,6 +472,22 @@ void MessagePump (const SDL_Event &sev)
 		break;
 
 	case SDL_MOUSEMOTION:
+#ifdef __EMSCRIPTEN__
+		if (!PointerLocked) break;		// not captured: the game ignores the mouse
+		if (GUICapture && screen != NULL)
+		{
+			// Move the virtual menu cursor.
+			if (VCursorX < 0) { VCursorX = screen->GetWidth() / 2; VCursorY = screen->GetHeight() / 2; }
+			VCursorX = clamp<int> (VCursorX + sev.motion.xrel, 0, screen->GetWidth() - 1);
+			VCursorY = clamp<int> (VCursorY + sev.motion.yrel, 0, screen->GetHeight() - 1);
+			event.type = EV_GUI_Event;
+			event.subtype = EV_GUI_MouseMove;
+			event.data1 = VCursorX;
+			event.data2 = VCursorY;
+			D_PostEvent(&event);
+			break;
+		}
+#endif
 		if (!GUICapture)
 		{
 			MouseAccumX += sev.motion.xrel;
@@ -450,6 +505,20 @@ void MessagePump (const SDL_Event &sev)
 
 	case SDL_MOUSEBUTTONDOWN:
 	case SDL_MOUSEBUTTONUP:
+#ifdef __EMSCRIPTEN__
+		if (!PointerLocked) break;		// the click that captures the mouse isn't game input
+		if (GUICapture && sev.button.button >= SDL_BUTTON_LEFT && sev.button.button <= SDL_BUTTON_RIGHT && screen != NULL)
+		{
+			if (VCursorX < 0) { VCursorX = screen->GetWidth() / 2; VCursorY = screen->GetHeight() / 2; }
+			event.type = EV_GUI_Event;
+			event.data1 = VCursorX;
+			event.data2 = VCursorY;
+			event.subtype = sev.type == SDL_MOUSEBUTTONDOWN ? EV_GUI_LButtonDown : EV_GUI_LButtonUp;
+			event.subtype += (sev.button.button - 1) * 3;
+			D_PostEvent(&event);
+			break;
+		}
+#endif
 		if (!GUICapture)
 		{
 			event.type = sev.type == SDL_MOUSEBUTTONDOWN ? EV_KeyDown : EV_KeyUp;
@@ -472,6 +541,9 @@ void MessagePump (const SDL_Event &sev)
 
 	case SDL_MOUSEWHEEL:
 	{
+#ifdef __EMSCRIPTEN__
+		if (!PointerLocked) break;
+#endif
 		int y = sev.wheel.y;
 		if (sev.wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
 			y = -y;
@@ -566,4 +638,34 @@ void I_StartFrame ()
 	}
 
 	I_ProcessJoysticks();
+}
+
+//==========================================================================
+//
+// I_DrawBrowserCursor
+//
+// Draws the virtual menu cursor while the browser has the mouse captured
+// (the system cursor is hidden under pointer lock). No-op natively.
+//
+//==========================================================================
+
+void I_DrawBrowserCursor ()
+{
+#ifdef __EMSCRIPTEN__
+	if (!PointerLocked || !GUICapture || screen == NULL) return;
+	if (VCursorX < 0) { VCursorX = screen->GetWidth() / 2; VCursorY = screen->GetHeight() / 2; }
+
+	FTexture *tex = NULL;
+	if (gameinfo.CursorPic.IsNotEmpty()) tex = TexMan[gameinfo.CursorPic];
+	if (tex == NULL || tex->UseType == FTexture::TEX_Null) tex = TexMan["cursor"];
+	if (tex == NULL || tex->UseType == FTexture::TEX_Null) return;
+
+	// Scale up on big screens so the cursor stays visible.
+	int scale = MAX(1, screen->GetHeight() / 480);
+	screen->DrawTexture (tex, VCursorX, VCursorY,
+		DTA_DestWidth, tex->GetScaledWidth() * scale,
+		DTA_DestHeight, tex->GetScaledHeight() * scale,
+		DTA_LeftOffset, 0, DTA_TopOffset, 0,
+		TAG_DONE);
+#endif
 }

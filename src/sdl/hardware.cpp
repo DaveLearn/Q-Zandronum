@@ -187,6 +187,12 @@ bool I_CheckResolution (int width, int height, int bits)
 {
 	int twidth, theight;
 
+#ifdef __EMSCRIPTEN__
+	// The canvas can be any size (it follows the browser window).
+	if (width >= 320 && height >= 200 && width <= 8192 && height <= 8192)
+		return true;
+#endif
+
 	Video->StartModeIterator (bits, screen ? screen->IsFullscreen() : fullscreen);
 	while (Video->NextMode (&twidth, &theight, NULL))
 	{
@@ -202,6 +208,11 @@ void I_ClosestResolution (int *width, int *height, int bits)
 	int cwidth = 0, cheight = 0;
 	int iteration;
 	DWORD closest = 4294967295u;
+
+#ifdef __EMSCRIPTEN__
+	if (I_CheckResolution (*width, *height, bits))
+		return;
+#endif
 
 	for (iteration = 0; iteration < 2; iteration++)
 	{

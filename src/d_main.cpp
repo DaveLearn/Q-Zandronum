@@ -192,6 +192,7 @@ void D_LoadWadSettings ();
 // PRIVATE FUNCTION PROTOTYPES ---------------------------------------------
 
 void D_DoomLoop ();
+void I_DrawBrowserCursor ();
 static const char *BaseFileSearch (const char *file, const char *ext, bool lookfirstinprogdir=false);
 
 // EXTERNAL DATA DECLARATIONS ----------------------------------------------
@@ -1215,6 +1216,7 @@ drawfullconsole:
 		// normal update
 		C_DrawConsole (hw2d);	// draw console
 		M_Drawer ();			// menu is drawn even on top of everything
+		I_DrawBrowserCursor ();	// browser: menu cursor while the mouse is captured
 		FStat::PrintStat ();
 		screen->Update ();		// page flip or blit buffer
 	}
@@ -1243,6 +1245,7 @@ drawfullconsole:
 			done = screen->WipeDo (1);
 			C_DrawConsole (hw2d);	// console and
 			M_Drawer ();			// menu are drawn even on top of wipes
+			I_DrawBrowserCursor ();
 			screen->Update ();		// page flip or blit buffer
 			NetUpdate ();			// [RH] not sure this is needed anymore
 		} while (!done);
@@ -1442,6 +1445,15 @@ static void D_DoomLoopFrame ()
 }
 
 #ifdef __EMSCRIPTEN__
+// Lets the page run console commands (window resize, debugging):
+//   Module.ccall('qz_command', null, ['string'], ['vid_setmode 1920 1080'])
+extern "C" EMSCRIPTEN_KEEPALIVE void qz_command (const char *cmd)
+{
+	FString copy = cmd;
+	AddCommandString (copy.LockBuffer ());
+	copy.UnlockBuffer ();
+}
+
 // In the browser the page's requestAnimationFrame drives the loop: the
 // engine runs one D_DoomLoopFrame per display frame and returns to the
 // browser in between, so it never blocks (no Asyncify needed).
