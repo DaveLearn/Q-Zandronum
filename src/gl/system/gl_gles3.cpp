@@ -8,6 +8,7 @@
 #include <vector>
 #include <map>
 #include <set>
+#include <unordered_map>
 #include <ctype.h>
 
 #include "doomtype.h"
@@ -18,6 +19,10 @@
 #include "c_console.h"
 #include "gl/system/gl_gles3.h"
 #include "gl/system/gl_interface.h"
+
+// Draws the merged batch built so far. Called before anything changes
+// state that the pending vertices depend on.
+static void FlushPending();
 
 // Per-frame statistics (GLES_STATS=1 prints them every two seconds).
 static struct { unsigned batches, batchverts, arraydraws, useprogram, uniforms; } Stats;
@@ -143,7 +148,7 @@ void gles_ActiveTexture(GLenum unit)
 	SelectMatrix();
 }
 
-void gles_LoadIdentity() { Top().Identity(); Changed(); }
+void gles_LoadIdentity() { FlushPending(); Top().Identity(); Changed(); }
 
 void gles_PushMatrix()
 {
@@ -157,12 +162,13 @@ void gles_PopMatrix()
 {
 	MatrixStack &s = Matrices[CurrentMatrix];
 	if (s.depth == 0) I_Error("gles_PopMatrix: stack underflow");
+	FlushPending();
 	s.depth--;
 	Changed();
 }
 
-void gles_LoadMatrixf(const float *m) { memcpy(Top().m, m, sizeof(float) * 16); Changed(); }
-void gles_MultMatrixf(const float *m) { Top().Multiply(m); Changed(); }
+void gles_LoadMatrixf(const float *m) { FlushPending(); memcpy(Top().m, m, sizeof(float) * 16); Changed(); }
+void gles_MultMatrixf(const float *m) { FlushPending(); Top().Multiply(m); Changed(); }
 
 void gles_GetMatrix(int mode, float *out)
 {
@@ -249,6 +255,7 @@ static unsigned ClipSerial = 1;
 void gles_ClipPlane(int index, const double *p)
 {
 	if (index < 0 || index >= GLES_MAX_CLIP_PLANES) return;
+	FlushPending();
 	// Like glClipPlane: the plane is given in object space and transformed
 	// into eye space by the inverse of the current modelview matrix.
 	MatrixStack &s = Matrices[MAT_MODELVIEW];
@@ -264,7 +271,7 @@ void gles_ClipPlane(int index, const double *p)
 void gles_EnableClipPlane(int index, bool on)
 {
 	if (index < 0 || index >= GLES_MAX_CLIP_PLANES) return;
-	if (on != ClipEnabled[index]) { ClipEnabled[index] = on; ClipSerial++; }
+	if (on != ClipEnabled[index]) { FlushPending(); ClipEnabled[index] = on; ClipSerial++; }
 }
 
 bool gles_IsClipPlaneEnabled(int index)
@@ -288,8 +295,11 @@ static const float *ActiveClipPlane()
 //
 //==========================================================================
 
+struct UniformValue { int type; float f[4]; GLint i[4]; };
+
 struct ProgramInfo
 {
+	TArray<UniformValue> uniformValues;	// last value set per location (state layer)
 	GLuint id;
 	GLint uMatrix[NUM_MATRICES];
 	GLint uNormalMatrix;
@@ -345,6 +355,7 @@ void gles_UseProgram(GLuint program)
 	GLuint actual = program ? program : DefaultProgram;
 	if (CurrentInfo == NULL || CurrentInfo->id != actual)
 	{
+		FlushPending();
 		glUseProgram(actual);
 		Stats.useprogram++;
 		CurrentInfo = GetProgramInfo(actual);
@@ -373,13 +384,15 @@ static struct
 	bool dirty;
 } Fixed;
 
-void gles_SetTextureEnabled(bool on) { if (Fixed.textureEnabled != on) { Fixed.textureEnabled = on; Fixed.dirty = true; } }
-void gles_SetTextureMode(int mode) { if (Fixed.textureMode != mode) { Fixed.textureMode = mode; Fixed.dirty = true; } }
-void gles_SetSphereMap(bool on) { if (Fixed.sphereMap != on) { Fixed.sphereMap = on; Fixed.dirty = true; } }
-void gles_SetBurnMode(bool on) { if (Fixed.burnMode != on) { Fixed.burnMode = on; Fixed.dirty = true; } }
+void gles_SetTextureEnabled(bool on) { if (Fixed.textureEnabled != on) { FlushPending(); Fixed.textureEnabled = on; Fixed.dirty = true; } }
+void gles_SetTextureMode(int mode) { if (Fixed.textureMode != mode) { FlushPending(); Fixed.textureMode = mode; Fixed.dirty = true; } }
+void gles_SetSphereMap(bool on) { if (Fixed.sphereMap != on) { FlushPending(); Fixed.sphereMap = on; Fixed.dirty = true; } }
+void gles_SetBurnMode(bool on) { if (Fixed.burnMode != on) { FlushPending(); Fixed.burnMode = on; Fixed.dirty = true; } }
 
 void gles_SetAlphaTest(bool on, float threshold)
 {
+	if (Fixed.alphaTest == on && Fixed.alphaThreshold == threshold) return;
+	FlushPending();
 	Fixed.alphaTest = on;
 	Fixed.alphaThreshold = threshold;
 	Fixed.dirty = true;
@@ -387,6 +400,8 @@ void gles_SetAlphaTest(bool on, float threshold)
 
 void gles_SetFog(bool on, float r, float g, float b, float density)
 {
+	if (Fixed.fogEnabled == on && Fixed.fogColor[0] == r && Fixed.fogColor[1] == g && Fixed.fogColor[2] == b && Fixed.fogDensity == density) return;
+	FlushPending();
 	Fixed.fogEnabled = on;
 	Fixed.fogColor[0] = r; Fixed.fogColor[1] = g; Fixed.fogColor[2] = b;
 	Fixed.fogDensity = density;
@@ -1114,18 +1129,26 @@ struct GLESVertex
 	unsigned char c[4];
 	float nx, ny, nz;
 	float u1, v1;
+	// The engine's generic per-vertex attributes (locations 12-15). Legacy
+	// GL glVertexAttrib calls set these per vertex inside glBegin/glEnd and
+	// as current values outside; both are captured here.
+	float customarg;
+	float lightlevel;
+	float fogparams[4];
+	float glowdist[2];
 };
 
-static TArray<GLESVertex> Batch;
-static TArray<GLESVertex> QuadScratch;
+static TArray<GLESVertex> Batch;		// the glBegin/glEnd being built
+static TArray<GLESVertex> Pending;		// merged triangle lists waiting to be drawn
 static GLenum BatchMode;
 static bool InBatch;
-static GLESVertex Current = { 0,0,0, 0,0, {255,255,255,255}, 0,0,1, 0,0 };
+static GLESVertex Current = { 0,0,0, 0,0, {255,255,255,255}, 0,0,1, 0,0, 0, 0, {0,0,0,1}, {0,0} };
 static GLuint StreamVBO;
-static const unsigned STREAM_CAPACITY = 1 << 17;	// vertices (~6 MB)
+static const unsigned STREAM_CAPACITY = 1 << 17;	// vertices
 static unsigned StreamPos = STREAM_CAPACITY;		// forces allocation on first use
+static const unsigned PENDING_LIMIT = 1 << 16;		// flush merged batches at this size
 
-// Which vertex layout the position/texcoord attributes currently point at.
+// Which vertex layout the attributes currently point at.
 enum { SOURCE_NONE, SOURCE_STREAM, SOURCE_EXTERNAL };
 static int BoundSource = SOURCE_NONE;
 static struct { GLuint vbo; int stride, posoffset, uvoffset; } External;
@@ -1155,11 +1178,6 @@ void gles_Color4f(float r, float g, float b, float a)
 		return (unsigned char)(f * 255.f + 0.5f);
 	};
 	Current.c[0] = conv(r); Current.c[1] = conv(g); Current.c[2] = conv(b); Current.c[3] = conv(a);
-	if (!InBatch)
-	{
-		// Applies to arrays drawn without a colour array too.
-		glVertexAttrib4f(GLES_ATTR_COLOR, r, g, b, a);
-	}
 }
 
 void gles_Vertex3f(float x, float y, float z)
@@ -1168,85 +1186,152 @@ void gles_Vertex3f(float x, float y, float z)
 	Batch.Push(Current);
 }
 
-void gles_End()
+// Generic attributes 12-15 are per-vertex state now (see GLESVertex).
+static bool SetGenericAttrib(GLuint index, float a, float b, float c, float d)
 {
-	InBatch = false;
-	if (Batch.Size() == 0) return;
-
-	GLESVertex *data = &Batch[0];
-	unsigned count = Batch.Size();
-	GLenum mode = BatchMode;
-
-	if (mode == GLES_QUADS)
+	switch (index)
 	{
-		// Split each quad into two triangles.
-		QuadScratch.Clear();
-		for (unsigned i = 0; i + 3 < count; i += 4)
-		{
-			QuadScratch.Push(data[i]); QuadScratch.Push(data[i+1]); QuadScratch.Push(data[i+2]);
-			QuadScratch.Push(data[i]); QuadScratch.Push(data[i+2]); QuadScratch.Push(data[i+3]);
-		}
-		if (QuadScratch.Size() == 0) return;
-		data = &QuadScratch[0];
-		count = QuadScratch.Size();
-		mode = GL_TRIANGLES;
+	case GLES_ATTR_CUSTOMARG:	Current.customarg = a; return true;
+	case GLES_ATTR_LIGHTLEVEL:	Current.lightlevel = a; return true;
+	case GLES_ATTR_FOGPARAMS:	Current.fogparams[0] = a; Current.fogparams[1] = b; Current.fogparams[2] = c; Current.fogparams[3] = d; return true;
+	case GLES_ATTR_GLOWDIST:	Current.glowdist[0] = a; Current.glowdist[1] = b; return true;
+	default:					return false;
 	}
+}
 
-	PrepareDraw();
+// Sets the generic attributes as constants for draws without the stream layout.
+static void ApplyConstantAttribs()
+{
+	glVertexAttrib4f(GLES_ATTR_COLOR, Current.c[0]/255.f, Current.c[1]/255.f, Current.c[2]/255.f, Current.c[3]/255.f);
+	glVertexAttrib3f(GLES_ATTR_NORMAL, Current.nx, Current.ny, Current.nz);
+	glVertexAttrib1f(GLES_ATTR_CUSTOMARG, Current.customarg);
+	glVertexAttrib1f(GLES_ATTR_LIGHTLEVEL, Current.lightlevel);
+	glVertexAttrib4fv(GLES_ATTR_FOGPARAMS, Current.fogparams);
+	glVertexAttrib2fv(GLES_ATTR_GLOWDIST, Current.glowdist);
+}
 
-	// Batches are appended to one large stream buffer and drawn with a
-	// vertex offset, so the attribute layout is set once rather than per
-	// batch. When the buffer is full its storage is orphaned (the driver
-	// keeps the old one alive for in-flight draws) and writing restarts at 0.
-	glBindBuffer(GL_ARRAY_BUFFER, StreamVBO);
+static const GLuint StreamAttribs[] = { GLES_ATTR_POSITION, GLES_ATTR_TEXCOORD, GLES_ATTR_COLOR, GLES_ATTR_NORMAL,
+	GLES_ATTR_TEXCOORD1, GLES_ATTR_CUSTOMARG, GLES_ATTR_LIGHTLEVEL, GLES_ATTR_FOGPARAMS, GLES_ATTR_GLOWDIST };
+
+static void BindStreamLayout()
+{
+	if (BoundSource == SOURCE_STREAM) return;
+	const int st = sizeof(GLESVertex);
+	glVertexAttribPointer(GLES_ATTR_POSITION, 3, GL_FLOAT, GL_FALSE, st, (void*)offsetof(GLESVertex, x));
+	glVertexAttribPointer(GLES_ATTR_TEXCOORD, 2, GL_FLOAT, GL_FALSE, st, (void*)offsetof(GLESVertex, u));
+	glVertexAttribPointer(GLES_ATTR_COLOR, 4, GL_UNSIGNED_BYTE, GL_TRUE, st, (void*)offsetof(GLESVertex, c));
+	glVertexAttribPointer(GLES_ATTR_NORMAL, 3, GL_FLOAT, GL_FALSE, st, (void*)offsetof(GLESVertex, nx));
+	glVertexAttribPointer(GLES_ATTR_TEXCOORD1, 2, GL_FLOAT, GL_FALSE, st, (void*)offsetof(GLESVertex, u1));
+	glVertexAttribPointer(GLES_ATTR_CUSTOMARG, 1, GL_FLOAT, GL_FALSE, st, (void*)offsetof(GLESVertex, customarg));
+	glVertexAttribPointer(GLES_ATTR_LIGHTLEVEL, 1, GL_FLOAT, GL_FALSE, st, (void*)offsetof(GLESVertex, lightlevel));
+	glVertexAttribPointer(GLES_ATTR_FOGPARAMS, 4, GL_FLOAT, GL_FALSE, st, (void*)offsetof(GLESVertex, fogparams));
+	glVertexAttribPointer(GLES_ATTR_GLOWDIST, 2, GL_FLOAT, GL_FALSE, st, (void*)offsetof(GLESVertex, glowdist));
+	for (GLuint a : StreamAttribs) glEnableVertexAttribArray(a);
+	BoundSource = SOURCE_STREAM;
+}
+
+// Arrays for everything but position and texcoord off; constants for the rest.
+static void BindExternalLayoutCommon()
+{
+	for (GLuint a : StreamAttribs)
+	{
+		if (a != GLES_ATTR_POSITION && a != GLES_ATTR_TEXCOORD) glDisableVertexAttribArray(a);
+	}
+	ApplyConstantAttribs();
+}
+
+static bool OrphanEveryUpload()
+{
 	// Stream mode. "ring" appends to one big buffer; "orphan" gives every
-	// batch fresh storage. Native drivers are fastest with the ring (about
-	// 2x), but WebGL stalls when a buffer that earlier draws in the frame
-	// still use is written again, so the browser build orphans (12 -> 55 fps
-	// measured). GLES_STREAM=ring|orphan overrides the default.
-	static int orphanEveryBatch = -1;
-	if (orphanEveryBatch < 0)
+	// upload fresh storage. Native drivers are fastest with the ring, but
+	// WebGL stalls when a buffer that earlier draws in the frame still use
+	// is written again, so the browser build orphans (12 -> 55 fps measured
+	// before batching). GLES_STREAM=ring|orphan overrides the default.
+	static int orphan = -1;
+	if (orphan < 0)
 	{
 		const char *m = getenv("GLES_STREAM");
 #ifdef __EMSCRIPTEN__
-		orphanEveryBatch = !(m && !strcmp(m, "ring"));
+		orphan = !(m && !strcmp(m, "ring"));
 #else
-		orphanEveryBatch = m && !strcmp(m, "orphan");
+		orphan = m && !strcmp(m, "orphan");
 #endif
 	}
-	if (orphanEveryBatch || StreamPos + count > STREAM_CAPACITY)
+	return orphan != 0;
+}
+
+// Uploads vertices to the stream buffer and draws them with the current state.
+static void DrawStream(GLenum mode, const GLESVertex *data, unsigned count)
+{
+	PrepareDraw();
+	glBindBuffer(GL_ARRAY_BUFFER, StreamVBO);
+	bool orphan = OrphanEveryUpload();
+	if (orphan || StreamPos + count > STREAM_CAPACITY)
 	{
-		unsigned size = orphanEveryBatch ? count : (count > STREAM_CAPACITY ? count : STREAM_CAPACITY);
+		unsigned size = orphan ? count : (count > STREAM_CAPACITY ? count : STREAM_CAPACITY);
 		glBufferData(GL_ARRAY_BUFFER, size * sizeof(GLESVertex), NULL, GL_STREAM_DRAW);
 		StreamPos = 0;
 	}
 	glBufferSubData(GL_ARRAY_BUFFER, StreamPos * sizeof(GLESVertex), count * sizeof(GLESVertex), data);
-
-	if (BoundSource != SOURCE_STREAM)
-	{
-		glVertexAttribPointer(GLES_ATTR_POSITION, 3, GL_FLOAT, GL_FALSE, sizeof(GLESVertex), (void*)offsetof(GLESVertex, x));
-		glVertexAttribPointer(GLES_ATTR_TEXCOORD, 2, GL_FLOAT, GL_FALSE, sizeof(GLESVertex), (void*)offsetof(GLESVertex, u));
-		glVertexAttribPointer(GLES_ATTR_COLOR, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GLESVertex), (void*)offsetof(GLESVertex, c));
-		glVertexAttribPointer(GLES_ATTR_NORMAL, 3, GL_FLOAT, GL_FALSE, sizeof(GLESVertex), (void*)offsetof(GLESVertex, nx));
-		glVertexAttribPointer(GLES_ATTR_TEXCOORD1, 2, GL_FLOAT, GL_FALSE, sizeof(GLESVertex), (void*)offsetof(GLESVertex, u1));
-		glEnableVertexAttribArray(GLES_ATTR_TEXCOORD1);
-		glEnableVertexAttribArray(GLES_ATTR_POSITION);
-		glEnableVertexAttribArray(GLES_ATTR_TEXCOORD);
-		glEnableVertexAttribArray(GLES_ATTR_COLOR);
-		glEnableVertexAttribArray(GLES_ATTR_NORMAL);
-		BoundSource = SOURCE_STREAM;
-	}
-
+	BindStreamLayout();
 	glDrawArrays(mode, StreamPos, count);
 	StreamPos += count;
 	Stats.batches++;
 	Stats.batchverts += count;
-	if (getenv("GLES_STATS") && count >= 2000)
+}
+
+static void FlushPending()
+{
+	if (Pending.Size() == 0) return;
+	DrawStream(GL_TRIANGLES, &Pending[0], Pending.Size());
+	Pending.Clear();
+}
+
+void gles_Flush()
+{
+	FlushPending();
+}
+
+// Appends the finished glBegin/glEnd primitive to the pending batch as a
+// triangle list. Consecutive primitives drawn with identical state end up in
+// one draw call; any state change flushes first (see the state layer below).
+void gles_End()
+{
+	InBatch = false;
+	unsigned n = Batch.Size();
+	if (n == 0) return;
+	const GLESVertex *v = &Batch[0];
+
+	switch (BatchMode)
 	{
-		static unsigned lastreport;
-		unsigned now = I_MSTime();
-		if (now - lastreport > 2000) { lastreport = now; Printf("GLES big batch: mode %u, %u verts\n", mode, count); }
+	case GL_TRIANGLES:
+		for (unsigned i = 0; i + 2 < n; i += 3) { Pending.Push(v[i]); Pending.Push(v[i+1]); Pending.Push(v[i+2]); }
+		break;
+	case GL_TRIANGLE_FAN:
+		for (unsigned i = 1; i + 1 < n; i++) { Pending.Push(v[0]); Pending.Push(v[i]); Pending.Push(v[i+1]); }
+		break;
+	case GL_TRIANGLE_STRIP:
+		for (unsigned i = 0; i + 2 < n; i++)
+		{
+			// Alternate winding like the strip would.
+			if (i & 1) { Pending.Push(v[i+1]); Pending.Push(v[i]); Pending.Push(v[i+2]); }
+			else { Pending.Push(v[i]); Pending.Push(v[i+1]); Pending.Push(v[i+2]); }
+		}
+		break;
+	case GLES_QUADS:
+		for (unsigned i = 0; i + 3 < n; i += 4)
+		{
+			Pending.Push(v[i]); Pending.Push(v[i+1]); Pending.Push(v[i+2]);
+			Pending.Push(v[i]); Pending.Push(v[i+2]); Pending.Push(v[i+3]);
+		}
+		break;
+	default:
+		// Lines and points aren't merged with triangles.
+		FlushPending();
+		DrawStream(BatchMode, v, n);
+		return;
 	}
+	if (Pending.Size() >= PENDING_LIMIT) FlushPending();
 }
 
 void gles_SetVertexSource(GLuint vbo, int stride, int posoffset, int uvoffset)
@@ -1255,11 +1340,12 @@ void gles_SetVertexSource(GLuint vbo, int stride, int posoffset, int uvoffset)
 	External.stride = stride;
 	External.posoffset = posoffset;
 	External.uvoffset = uvoffset;
-	BoundSource = SOURCE_NONE;
+	if (BoundSource == SOURCE_EXTERNAL) BoundSource = SOURCE_NONE;
 }
 
 void gles_DrawArrays(GLenum mode, int first, int count)
 {
+	FlushPending();
 	PrepareDraw();
 	if (BoundSource != SOURCE_EXTERNAL)
 	{
@@ -1268,15 +1354,9 @@ void gles_DrawArrays(GLenum mode, int first, int count)
 		glVertexAttribPointer(GLES_ATTR_TEXCOORD, 2, GL_FLOAT, GL_FALSE, External.stride, (void*)(intptr_t)External.uvoffset);
 		glEnableVertexAttribArray(GLES_ATTR_POSITION);
 		glEnableVertexAttribArray(GLES_ATTR_TEXCOORD);
-		glDisableVertexAttribArray(GLES_ATTR_COLOR);
-		glDisableVertexAttribArray(GLES_ATTR_NORMAL);
-		glDisableVertexAttribArray(GLES_ATTR_TEXCOORD1);
-		glBindBuffer(GL_ARRAY_BUFFER, 0);
 		BoundSource = SOURCE_EXTERNAL;
 	}
-	// With the colour array off, the current colour is a constant attribute.
-	glVertexAttrib4f(GLES_ATTR_COLOR, Current.c[0]/255.f, Current.c[1]/255.f, Current.c[2]/255.f, Current.c[3]/255.f);
-	glVertexAttrib3f(GLES_ATTR_NORMAL, Current.nx, Current.ny, Current.nz);
+	BindExternalLayoutCommon();
 	glDrawArrays(mode, first, count);
 	Stats.arraydraws++;
 }
@@ -1284,24 +1364,217 @@ void gles_DrawArrays(GLenum mode, int first, int count)
 void gles_DrawElementsFrom(GLenum mode, GLuint vbo, int stride, intptr_t posoffset, intptr_t uvoffset,
 	GLuint ibo, int count, GLenum indextype)
 {
+	FlushPending();
 	PrepareDraw();
 	glBindBuffer(GL_ARRAY_BUFFER, vbo);
 	glVertexAttribPointer(GLES_ATTR_POSITION, 3, GL_FLOAT, GL_FALSE, stride, (void*)posoffset);
 	glVertexAttribPointer(GLES_ATTR_TEXCOORD, 2, GL_FLOAT, GL_FALSE, stride, (void*)uvoffset);
 	glEnableVertexAttribArray(GLES_ATTR_POSITION);
 	glEnableVertexAttribArray(GLES_ATTR_TEXCOORD);
-	glDisableVertexAttribArray(GLES_ATTR_COLOR);
-	glDisableVertexAttribArray(GLES_ATTR_NORMAL);
-	glDisableVertexAttribArray(GLES_ATTR_TEXCOORD1);
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	BoundSource = SOURCE_NONE;	// the next stream or external draw rebinds its own layout
-
-	glVertexAttrib4f(GLES_ATTR_COLOR, Current.c[0]/255.f, Current.c[1]/255.f, Current.c[2]/255.f, Current.c[3]/255.f);
-	glVertexAttrib3f(GLES_ATTR_NORMAL, Current.nx, Current.ny, Current.nz);
+	BindExternalLayoutCommon();
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
 	glDrawElements(mode, count, indextype, NULL);
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 	Stats.arraydraws++;
+}
+
+//==========================================================================
+//
+// State layer
+//
+// The renderer's GL state calls are routed here (gl_gles3_state.h). Calls
+// that don't change anything are dropped, which matters a lot in WebGL where
+// every call goes through JavaScript; calls that do change state first draw
+// the pending batch, because those vertices were meant for the old state.
+//
+//==========================================================================
+
+static signed char CapState[8];		// -1 unknown, 0 off, 1 on
+static int CapIndex(GLenum cap)
+{
+	switch (cap)
+	{
+	case GL_DEPTH_TEST: return 0;
+	case GL_STENCIL_TEST: return 1;
+	case GL_BLEND: return 2;
+	case GL_SCISSOR_TEST: return 3;
+	case GL_CULL_FACE: return 4;
+	case GL_POLYGON_OFFSET_FILL: return 5;
+	case GL_DITHER: return 6;
+	default: return -1;
+	}
+}
+
+void gles_glEnable(GLenum cap)
+{
+	int i = CapIndex(cap);
+	if (i >= 0 && CapState[i] == 1) return;
+	FlushPending();
+	glEnable(cap);
+	if (i >= 0) CapState[i] = 1;
+}
+
+void gles_glDisable(GLenum cap)
+{
+	int i = CapIndex(cap);
+	if (i >= 0 && CapState[i] == 0) return;
+	FlushPending();
+	glDisable(cap);
+	if (i >= 0) CapState[i] = 0;
+}
+
+GLboolean gles_glIsEnabled(GLenum cap)
+{
+	int i = CapIndex(cap);
+	if (i >= 0 && CapState[i] >= 0) return CapState[i];
+	return glIsEnabled(cap);
+}
+
+// Small helper for "remember the last arguments" state.
+template<class T, int N> struct StateCache
+{
+	T v[N];
+	bool valid = false;
+	bool Same(const T *n) const { if (!valid) return false; for (int i = 0; i < N; i++) if (v[i] != n[i]) return false; return true; }
+	void Set(const T *n) { for (int i = 0; i < N; i++) v[i] = n[i]; valid = true; }
+};
+
+#define CACHED_CALL(N, T, call, ...) \
+	{ static StateCache<T, N> cache; const T args[N] = { __VA_ARGS__ }; \
+	  if (cache.Same(args)) return; FlushPending(); call; cache.Set(args); }
+
+static StateCache<GLint, 4> ScissorCache, ViewportCache;
+static StateCache<GLint, 3> StencilFuncCache, StencilOpCache;
+
+void gles_glBlendFunc(GLenum s, GLenum d) CACHED_CALL(2, GLenum, glBlendFunc(s, d), s, d)
+void gles_glBlendEquation(GLenum e) CACHED_CALL(1, GLenum, glBlendEquation(e), e)
+void gles_glDepthFunc(GLenum f) CACHED_CALL(1, GLenum, glDepthFunc(f), f)
+void gles_glDepthMask(GLboolean m) CACHED_CALL(1, GLboolean, glDepthMask(m), m)
+void gles_glColorMask(GLboolean r, GLboolean g, GLboolean b, GLboolean a) CACHED_CALL(4, GLboolean, glColorMask(r, g, b, a), r, g, b, a)
+void gles_glStencilMask(GLuint m) CACHED_CALL(1, GLuint, glStencilMask(m), m)
+void gles_glPolygonOffset(GLfloat f, GLfloat u) CACHED_CALL(2, GLfloat, glPolygonOffset(f, u), f, u)
+void gles_glCullFace(GLenum m) CACHED_CALL(1, GLenum, glCullFace(m), m)
+void gles_glFrontFace(GLenum m) CACHED_CALL(1, GLenum, glFrontFace(m), m)
+void gles_glLineWidth(GLfloat w) CACHED_CALL(1, GLfloat, glLineWidth(w), w)
+void gles_glDepthRangef(GLfloat n, GLfloat f) CACHED_CALL(2, GLfloat, glDepthRangef(n, f), n, f)
+
+void gles_glStencilFunc(GLenum f, GLint ref, GLuint mask)
+{
+	const GLint a[3] = { (GLint)f, ref, (GLint)mask };
+	if (StencilFuncCache.Same(a)) return;
+	FlushPending(); glStencilFunc(f, ref, mask); StencilFuncCache.Set(a);
+}
+void gles_glStencilOp(GLenum a1, GLenum a2, GLenum a3)
+{
+	const GLint a[3] = { (GLint)a1, (GLint)a2, (GLint)a3 };
+	if (StencilOpCache.Same(a)) return;
+	FlushPending(); glStencilOp(a1, a2, a3); StencilOpCache.Set(a);
+}
+void gles_glScissor(GLint x, GLint y, GLsizei w, GLsizei h)
+{
+	const GLint a[4] = { x, y, w, h };
+	if (ScissorCache.Same(a)) return;
+	FlushPending(); glScissor(x, y, w, h); ScissorCache.Set(a);
+}
+void gles_glViewport(GLint x, GLint y, GLsizei w, GLsizei h)
+{
+	const GLint a[4] = { x, y, w, h };
+	if (ViewportCache.Same(a)) return;
+	FlushPending(); glViewport(x, y, w, h); ViewportCache.Set(a);
+}
+
+// Texture bindings per unit (units 0-7 are all the renderer uses).
+static GLuint BoundTextures[8];
+static bool BoundTexturesValid[8];
+
+void gles_glBindTexture(GLenum target, GLuint tex)
+{
+	int unit = ActiveTextureUnit;
+	if (target == GL_TEXTURE_2D && unit >= 0 && unit < 8)
+	{
+		if (BoundTexturesValid[unit] && BoundTextures[unit] == tex) return;
+		FlushPending();
+		glBindTexture(target, tex);
+		BoundTextures[unit] = tex;
+		BoundTexturesValid[unit] = true;
+		return;
+	}
+	FlushPending();
+	glBindTexture(target, tex);
+}
+
+void gles_glDeleteTextures(GLsizei n, const GLuint *tex)
+{
+	FlushPending();
+	for (int i = 0; i < n; i++)
+		for (int u = 0; u < 8; u++)
+			if (BoundTexturesValid[u] && BoundTextures[u] == tex[i]) BoundTextures[u] = 0;
+	glDeleteTextures(n, tex);
+}
+
+// Uniform values per (program, location). Only single values are cached;
+// arrays (the dynamic light list) always go through.
+static bool UniformUnchanged(GLint loc, int type, const float *f, const GLint *iv, int n)
+{
+	if (loc < 0) return true;	// no such uniform: nothing to do
+	if (CurrentInfo == NULL) { FlushPending(); return false; }
+	// Locations are small integers, so each program keeps a flat array.
+	TArray<UniformValue> &vals = CurrentInfo->uniformValues;
+	if ((unsigned)loc >= vals.Size())
+	{
+		unsigned old = vals.Size();
+		vals.Resize(loc + 1);
+		for (unsigned k = old; k < vals.Size(); k++) vals[k].type = 0;
+	}
+	UniformValue &u = vals[loc];
+	bool same = u.type == type;
+	for (int k = 0; same && k < n; k++) same = f ? u.f[k] == f[k] : u.i[k] == iv[k];
+	if (same) return true;
+	u.type = type;
+	for (int k = 0; k < n; k++) { if (f) u.f[k] = f[k]; else u.i[k] = iv[k]; }
+	FlushPending();
+	return false;
+}
+
+void gles_glUniform1i(GLint loc, GLint a) { GLint v[1] = { a }; if (!UniformUnchanged(loc, 1, NULL, v, 1)) glUniform1i(loc, a); }
+void gles_glUniform1f(GLint loc, GLfloat a) { float v[1] = { a }; if (!UniformUnchanged(loc, 2, v, NULL, 1)) glUniform1f(loc, a); }
+void gles_glUniform4f(GLint loc, GLfloat a, GLfloat b, GLfloat c, GLfloat d) { float v[4] = { a, b, c, d }; if (!UniformUnchanged(loc, 3, v, NULL, 4)) glUniform4f(loc, a, b, c, d); }
+void gles_glUniform3fv(GLint loc, GLsizei n, const GLfloat *v)
+{
+	if (n == 1) { if (!UniformUnchanged(loc, 4, v, NULL, 3)) glUniform3fv(loc, n, v); return; }
+	FlushPending(); glUniform3fv(loc, n, v);
+}
+void gles_glUniform4fv(GLint loc, GLsizei n, const GLfloat *v)
+{
+	if (n == 1) { if (!UniformUnchanged(loc, 5, v, NULL, 4)) glUniform4fv(loc, n, v); return; }
+	FlushPending(); glUniform4fv(loc, n, v);
+}
+void gles_glUniform3iv(GLint loc, GLsizei n, const GLint *v)
+{
+	if (n == 1) { if (!UniformUnchanged(loc, 6, NULL, v, 3)) glUniform3iv(loc, n, v); return; }
+	FlushPending(); glUniform3iv(loc, n, v);
+}
+
+void gles_glVertexAttrib1f(GLuint i, GLfloat a) { if (!SetGenericAttrib(i, a, 0, 0, 1)) { FlushPending(); glVertexAttrib1f(i, a); } }
+void gles_glVertexAttrib2f(GLuint i, GLfloat a, GLfloat b) { if (!SetGenericAttrib(i, a, b, 0, 1)) { FlushPending(); glVertexAttrib2f(i, a, b); } }
+void gles_glVertexAttrib3f(GLuint i, GLfloat a, GLfloat b, GLfloat c) { if (!SetGenericAttrib(i, a, b, c, 1)) { FlushPending(); glVertexAttrib3f(i, a, b, c); } }
+void gles_glVertexAttrib4f(GLuint i, GLfloat a, GLfloat b, GLfloat c, GLfloat d) { if (!SetGenericAttrib(i, a, b, c, d)) { FlushPending(); glVertexAttrib4f(i, a, b, c, d); } }
+
+// Everything else that can affect or read pending draws simply flushes first.
+void gles_FlushBeforeGL()
+{
+	FlushPending();
+}
+
+// Called when something outside the state layer may have changed GL state.
+static void InvalidateStateCache()
+{
+	memset(CapState, -1, sizeof(CapState));
+	memset(BoundTexturesValid, 0, sizeof(BoundTexturesValid));
+	ScissorCache.valid = ViewportCache.valid = false;
+	StencilFuncCache.valid = StencilOpCache.valid = false;
+	for (unsigned k = 0; k < Programs.Size(); k++) Programs[k].uniformValues.Clear();
 }
 
 //==========================================================================
@@ -1361,6 +1634,7 @@ void gles_SetupBackbuffer(int width, int height, int dwidth, int dheight)
 
 void gles_BindDefaultFramebuffer()
 {
+	FlushPending();
 	glBindFramebuffer(GL_FRAMEBUFFER, Backbuffer.fbo);
 }
 
@@ -1385,6 +1659,7 @@ void gles_FrameStats()
 
 void gles_Present()
 {
+	FlushPending();
 	gles_FrameStats();
 	if (!Backbuffer.fbo) return;
 
@@ -1407,6 +1682,7 @@ void gles_Present()
 
 void gles_ReadPixelsRGB(int x, int y, int w, int h, unsigned char *rgb)
 {
+	FlushPending();
 	TArray<unsigned char> rgba;
 	rgba.Resize(w * h * 4);
 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
@@ -1462,6 +1738,8 @@ void gles_Init()
 
 	glGenBuffers(1, &StreamVBO);
 	StreamPos = STREAM_CAPACITY;
+	Pending.Clear();
+	InvalidateStateCache();
 	DefaultProgram = BuildDefaultProgram();
 	gles_UseProgram(0);
 }

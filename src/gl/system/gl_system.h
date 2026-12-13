@@ -71,6 +71,7 @@
 // (matrix stack, immediate-mode batcher, default program).
 #include "zstring.h"
 #include "gl/system/gl_gles3.h"
+#include "gl/system/gl_gles3_state.h"
 
 #ifdef _WIN32
 #define DWORD WINDOWS_DWORD	// I don't want to depend on this throughout the GL code!

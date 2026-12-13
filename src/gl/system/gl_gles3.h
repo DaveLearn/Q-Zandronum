@@ -33,6 +33,11 @@ enum
 	GLES_ATTR_COLOR = 2,
 	GLES_ATTR_NORMAL = 3,
 	GLES_ATTR_TEXCOORD1 = 4,
+	// The engine's own per-vertex attributes (VATTR_* in gl_shader.h).
+	GLES_ATTR_CUSTOMARG = 12,
+	GLES_ATTR_LIGHTLEVEL = 13,
+	GLES_ATTR_FOGPARAMS = 14,
+	GLES_ATTR_GLOWDIST = 15,
 };
 
 // Values for gles_MatrixMode and gles_Begin that GLES3 doesn't define.
@@ -68,6 +73,9 @@ void gles_GetMatrix(int mode, float *out);
 void gles_ActiveTexture(GLenum unit);
 
 // Immediate-mode replacement.
+// Draws any merged immediate-mode batch that is still pending.
+void gles_Flush();
+
 void gles_Begin(GLenum mode);
 void gles_End();
 void gles_Vertex3f(float x, float y, float z);
