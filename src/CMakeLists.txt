@@ -893,10 +893,11 @@ if ( NOT NO_SOUND )
 	if( EMSCRIPTEN )
 		# No libsndfile in the browser: Ogg Vorbis comes from Emscripten's
 		# vorbis port (sound/builtin_decoders.cpp).
-		add_definitions( -DHAVE_VORBISFILE )
-		set( CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -sUSE_OGG=1 -sUSE_VORBIS=1" )
-		set( CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -sUSE_OGG=1 -sUSE_VORBIS=1" )
-		set( CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sUSE_OGG=1 -sUSE_VORBIS=1" )
+		# MP3 comes from Emscripten's mpg123 port (the engine's MPG123Decoder).
+		add_definitions( -DHAVE_VORBISFILE -DHAVE_MPG123 )
+		set( CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -sUSE_OGG=1 -sUSE_VORBIS=1 -sUSE_MPG123=1" )
+		set( CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -sUSE_OGG=1 -sUSE_VORBIS=1 -sUSE_MPG123=1" )
+		set( CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sUSE_OGG=1 -sUSE_VORBIS=1 -sUSE_MPG123=1" )
 	endif( EMSCRIPTEN )
 	if( MPG123_FOUND )
 		add_definitions( -DHAVE_MPG123 )

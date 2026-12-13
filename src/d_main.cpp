@@ -834,6 +834,46 @@ extern int AppActive;
 //
 //==========================================================================
 
+#ifdef __EMSCRIPTEN__
+// Browser screen wipes. Natively a wipe runs its own loop inside D_Display
+// until it's done; the browser's loop can only draw one frame per callback,
+// so the wipe is advanced one step per D_Display call instead. Game time
+// stays frozen and sounds paused for its duration, as in the native loop.
+static struct
+{
+	bool active;
+	bool hw2d;
+	unsigned laststep;	// ms timestamp of the last 1/40 s wipe step
+	unsigned started;	// for the developer-mode summary
+	int frames;
+} BrowserWipe;
+
+static void D_BrowserWipeStep ()
+{
+	unsigned now = I_MSTime ();
+	int ticks = (now - BrowserWipe.laststep) * 40 / 1000;	// 40 steps/s, like the native loop
+	if (ticks > 0) BrowserWipe.laststep += ticks * 1000 / 40;
+
+	bool done = screen->WipeDo (ticks);	// draws even when ticks == 0
+	BrowserWipe.frames++;
+	C_DrawConsole (BrowserWipe.hw2d);
+	M_Drawer ();
+	I_DrawBrowserCursor ();
+	screen->Update ();
+	NetUpdate ();
+
+	if (done)
+	{
+		// (Timed before I_FreezeTime(false), which moves I_MSTime's base.)
+		DPrintf ("Screen wipe: %d frames in %u ms\n", BrowserWipe.frames, now - BrowserWipe.started);
+		screen->WipeCleanup ();
+		I_FreezeTime (false);
+		GSnd->SetSfxPaused (false, 1);
+		BrowserWipe.active = false;
+	}
+}
+#endif
+
 void D_Display ()
 {
 	bool wipe;
@@ -849,6 +889,14 @@ void D_Display ()
 #ifdef _WIN32
 	if (!AppActive)
 		return;
+#endif
+
+#ifdef __EMSCRIPTEN__
+	if (BrowserWipe.active)
+	{
+		D_BrowserWipeStep ();
+		return;
+	}
 #endif
 
 	cycle_t cycles;
@@ -915,16 +963,6 @@ void D_Display ()
 		wipe = false;
 		wipegamestate = gamestate;
 	}
-#ifdef __EMSCRIPTEN__
-	else if (true)
-	{
-		// Screen wipes run a blocking loop of their own, which the browser's
-		// one-frame-per-callback loop can't do; switch screens directly.
-		V_SetBorderNeedRefresh();
-		wipe = false;
-		wipegamestate = gamestate;
-	}
-#endif
 	else if (gamestate != wipegamestate && gamestate != GS_FULLCONSOLE && gamestate != GS_TITLELEVEL)
 	{ // save the current screen if about to wipe
 		V_SetBorderNeedRefresh();
@@ -1229,6 +1267,19 @@ drawfullconsole:
 		GSnd->SetSfxPaused(true, 1);
 		I_FreezeTime(true);
 		screen->WipeEndScreen ();
+
+#ifdef __EMSCRIPTEN__
+		// Run the wipe over the following frames (see D_BrowserWipeStep).
+		BrowserWipe.active = true;
+		BrowserWipe.hw2d = hw2d;
+		BrowserWipe.laststep = BrowserWipe.started = I_MSTime ();
+		BrowserWipe.frames = 0;
+		NetUpdate ();
+		D_BrowserWipeStep ();
+		cycles.Unclock ();
+		FrameCycles = cycles;
+		return;
+#endif
 
 		wipestart = I_MSTime();
 		NetUpdate();		// send out any new accumulation

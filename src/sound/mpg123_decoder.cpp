@@ -72,6 +72,8 @@ bool MPG123Decoder::open(FileReader *reader)
 
     {
         MPG123 = mpg123_new(NULL, NULL);
+        // Probing non-MP3 data is expected; don't print resync warnings.
+        if (MPG123) mpg123_param(MPG123, MPG123_ADD_FLAGS, MPG123_QUIET, 0.);
         if(mpg123_replace_reader_handle(MPG123, file_read, file_lseek, NULL) == MPG123_OK &&
            mpg123_open_handle(MPG123, this) == MPG123_OK)
         {

@@ -609,17 +609,12 @@ SoundDecoder* SoundRenderer::CreateDecoder(FileReader* reader)
 	SoundDecoder* decoder = NULL;
 	int pos = reader->Tell();
 
+	// Formats are probed from most specific to least: Vorbis and WAV check a
+	// magic number first, whereas mpg123 scans up to 64 KB of any data for
+	// an MP3 frame header, so it goes last (it would otherwise be tried on,
+	// and log noise for, every Ogg/WAV sound when libsndfile isn't present).
 #ifdef HAVE_SNDFILE
 	decoder = new SndFileDecoder;
-	if (decoder->open(reader))
-		return decoder;
-	reader->Seek(pos, SEEK_SET);
-
-	delete decoder;
-	decoder = NULL;
-#endif
-#ifdef HAVE_MPG123
-	decoder = new MPG123Decoder;
 	if (decoder->open(reader))
 		return decoder;
 	reader->Seek(pos, SEEK_SET);
@@ -642,6 +637,15 @@ SoundDecoder* SoundRenderer::CreateDecoder(FileReader* reader)
 	reader->Seek(pos, SEEK_SET);
 	delete decoder;
 	decoder = NULL;
+#ifdef HAVE_MPG123
+	decoder = new MPG123Decoder;
+	if (decoder->open(reader))
+		return decoder;
+	reader->Seek(pos, SEEK_SET);
+
+	delete decoder;
+	decoder = NULL;
+#endif
 	return decoder;
 }
 
