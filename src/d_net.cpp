@@ -1741,7 +1741,11 @@ void TryRunTics (void)
 
 	// If paused, do not eat more CPU time than we need, because it
 	// will all be wasted anyway.
+#ifdef __EMSCRIPTEN__
+	bool doWait = false;	// the browser loop must never block waiting for a tic
+#else
 	bool doWait = cl_capfps/* || r_NoInterpolate /*|| netgame*/;
+#endif
 
 	// get real tics
 	if (doWait)

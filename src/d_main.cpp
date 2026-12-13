@@ -1,3 +1,6 @@
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
 // Emacs style mode select	 -*- C++ -*- 
 //-----------------------------------------------------------------------------
 //
@@ -911,6 +914,16 @@ void D_Display ()
 		wipe = false;
 		wipegamestate = gamestate;
 	}
+#ifdef __EMSCRIPTEN__
+	else if (true)
+	{
+		// Screen wipes run a blocking loop of their own, which the browser's
+		// one-frame-per-callback loop can't do; switch screens directly.
+		V_SetBorderNeedRefresh();
+		wipe = false;
+		wipegamestate = gamestate;
+	}
+#endif
 	else if (gamestate != wipegamestate && gamestate != GS_FULLCONSOLE && gamestate != GS_TITLELEVEL)
 	{ // save the current screen if about to wipe
 		V_SetBorderNeedRefresh();
@@ -1329,111 +1342,146 @@ void D_ErrorCleanup ()
 //
 //==========================================================================
 
+// One pass of the main loop: run due tics, then draw a frame.
+static void D_DoomLoopFrame ()
+{
+	static int lasttic = 0;
+
+	try
+	{
+		switch ( NETWORK_GetState( ))
+		{
+		case NETSTATE_CLIENT:
+
+			// [BB] Recieve packets whenever possible (not only once each tic) to allow
+			// for an accurate ping measurement.
+			// [BB] Possibly it's bad when we parse packets before we spawned in the map
+			// or the first tic was completed, so wait until then.
+			if ( ( CLIENT_GetConnectionState( ) == CTS_ACTIVE ) && level.maptime != 0 )
+				CLIENT_GetPackets( );
+
+			// frame syncronous IO operations
+			if (gametic > lasttic)
+			{
+				lasttic = gametic;
+				I_StartFrame ();
+				I_RunDiscordCallbacks ();
+			}
+
+			// Run at least 1 tick.
+			TryRunTics( );
+
+			// Move positional sounds.
+			// NOTE: .camera can be NULL if player has loaded the level but
+			// but the player hasn't spawned yet.
+			if ( players[consoleplayer].camera )
+				S_UpdateSounds( players[consoleplayer].camera );
+
+			// Update display, next frame, with current state.
+			// [AK] Don't call I_StartTic() if we're currently using the old
+			// Skulltag mouse behaviour.
+			if ( cl_useskulltagmouse == false )
+				I_StartTic( );
+			D_Display( );
+			break;
+		case NETSTATE_SERVER:
+
+			SERVER_Tick( );
+			break;
+		default:
+
+			// frame syncronous IO operations
+			if (gametic > lasttic)
+			{
+				lasttic = gametic;
+				I_StartFrame ();
+				I_RunDiscordCallbacks ();
+			}
+			
+			// process one or more tics
+			if (singletics)
+			{
+				I_StartTic ();
+				D_ProcessEvents ();
+				G_BuildTiccmd (&netcmds[consoleplayer][maketic%BACKUPTICS]);
+				if (advancedemo)
+					D_DoAdvanceDemo ();
+				// Console Ticker
+				C_Ticker ();
+				// Menu Ticker
+				M_Ticker ();
+				// Game Ticker
+				G_Ticker ();
+				gametic++;
+				maketic++;
+				GC::CheckGC ();
+				Net_NewMakeTic ();
+			}
+			else
+			{
+				TryRunTics (); // will run at least one tic
+			}
+			// Update display, next frame, with current state.
+			I_StartTic ();
+			D_Display ();
+			break;
+		}
+	}
+	catch (CRecoverableError &error)
+	{
+		if (error.GetMessage ())
+		{
+			// [BC] Give this message a little more presence in server mode.
+			if ( NETWORK_GetState( ) == NETSTATE_SERVER )
+				Printf( "*** ERROR: %s\n", error.GetMessage( ));
+			else
+				Printf (PRINT_BOLD, "\n%s\n", error.GetMessage());
+		}
+		D_ErrorCleanup ();
+	}
+}
+
+#ifdef __EMSCRIPTEN__
+// In the browser the page's requestAnimationFrame drives the loop: the
+// engine runs one D_DoomLoopFrame per display frame and returns to the
+// browser in between, so it never blocks (no Asyncify needed).
+static void D_DoomLoopBrowserFrame ()
+{
+	try
+	{
+		D_DoomLoopFrame ();
+	}
+	catch (CDoomError &error)
+	{
+		// main()'s handler is no longer on the stack here.
+		if (error.GetMessage ())
+			fprintf (stderr, "%s\n", error.GetMessage ());
+		emscripten_cancel_main_loop ();
+		exit (-1);
+	}
+}
+#endif
+
 void D_DoomLoop ()
 {
-	int lasttic = 0;
-
 	// Clamp the timer to TICRATE until the playloop has been entered.
 	r_NoInterpolate = true;
 	Page = Advisory = NULL;
 
 	vid_cursor.Callback();
 
+#ifdef __EMSCRIPTEN__
+	// fps 0 = requestAnimationFrame (paced by the display); QZ_FPS=<n> runs
+	// on a timer at up to n fps instead, e.g. to measure speed in a
+	// throttled tab. "Infinite loop" = this call never returns.
+	const char *fpsenv = getenv ("QZ_FPS");
+	emscripten_set_main_loop (D_DoomLoopBrowserFrame, fpsenv ? atoi (fpsenv) : 0, 1);
+#else
 	for (;;)
 	{
-		try
-		{
-			switch ( NETWORK_GetState( ))
-			{
-			case NETSTATE_CLIENT:
-
-				// [BB] Recieve packets whenever possible (not only once each tic) to allow
-				// for an accurate ping measurement.
-				// [BB] Possibly it's bad when we parse packets before we spawned in the map
-				// or the first tic was completed, so wait until then.
-				if ( ( CLIENT_GetConnectionState( ) == CTS_ACTIVE ) && level.maptime != 0 )
-					CLIENT_GetPackets( );
-
-				// frame syncronous IO operations
-				if (gametic > lasttic)
-				{
-					lasttic = gametic;
-					I_StartFrame ();
-					I_RunDiscordCallbacks ();
-				}
-
-				// Run at least 1 tick.
-				TryRunTics( );
-
-				// Move positional sounds.
-				// NOTE: .camera can be NULL if player has loaded the level but
-				// but the player hasn't spawned yet.
-				if ( players[consoleplayer].camera )
-					S_UpdateSounds( players[consoleplayer].camera );
-
-				// Update display, next frame, with current state.
-				// [AK] Don't call I_StartTic() if we're currently using the old
-				// Skulltag mouse behaviour.
-				if ( cl_useskulltagmouse == false )
-					I_StartTic( );
-				D_Display( );
-				break;
-			case NETSTATE_SERVER:
-
-				SERVER_Tick( );
-				break;
-			default:
-
-				// frame syncronous IO operations
-				if (gametic > lasttic)
-				{
-					lasttic = gametic;
-					I_StartFrame ();
-					I_RunDiscordCallbacks ();
-				}
-				
-				// process one or more tics
-				if (singletics)
-				{
-					I_StartTic ();
-					D_ProcessEvents ();
-					G_BuildTiccmd (&netcmds[consoleplayer][maketic%BACKUPTICS]);
-					if (advancedemo)
-						D_DoAdvanceDemo ();
-					// Console Ticker
-					C_Ticker ();
-					// Menu Ticker
-					M_Ticker ();
-					// Game Ticker
-					G_Ticker ();
-					gametic++;
-					maketic++;
-					GC::CheckGC ();
-					Net_NewMakeTic ();
-				}
-				else
-				{
-					TryRunTics (); // will run at least one tic
-				}
-				// Update display, next frame, with current state.
-				I_StartTic ();
-				D_Display ();
-				break;
-			}
-		}
-		catch (CRecoverableError &error)
-		{
-			if (error.GetMessage ())
-			{
-				// [BC] Give this message a little more presence in server mode.
-				if ( NETWORK_GetState( ) == NETSTATE_SERVER )
-					Printf( "*** ERROR: %s\n", error.GetMessage( ));
-				else
-					Printf (PRINT_BOLD, "\n%s\n", error.GetMessage());
-			}
-			D_ErrorCleanup ();
-		}
+		D_DoomLoopFrame ();
 	}
+#endif
 }
 
 //==========================================================================

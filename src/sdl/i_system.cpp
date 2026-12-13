@@ -211,13 +211,12 @@ int I_WaitForTicPolled (int prevtic)
     int time;
 
 	assert (TicFrozen == 0);
-    while ((time = I_GetTimePolled(false)) <= prevtic)
-	{
 #ifdef __EMSCRIPTEN__
-		// Give the browser its event loop back while waiting (Asyncify).
-		emscripten_sleep(1);
+	// The browser can't block; callers get the current time back.
+	return I_GetTimePolled(false);
 #endif
-	}
+    while ((time = I_GetTimePolled(false)) <= prevtic)
+		;
 
     return time;
 }
@@ -342,9 +341,7 @@ void I_WaitVBL (int count)
 {
     // I_WaitVBL is never used to actually synchronize to the
     // vertical blank. Instead, it's used for delay purposes.
-#ifdef __EMSCRIPTEN__
-	emscripten_sleep (1000 * count / 70);
-#else
+#ifndef __EMSCRIPTEN__	// the browser can't block; delays are skipped
     usleep (1000000 * count / 70);
 #endif
 }

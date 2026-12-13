@@ -229,9 +229,10 @@ else( WIN32 )
 	if( EMSCRIPTEN )
 		set( CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -sUSE_SDL=2" )
 		# The engine throws C++ exceptions for recoverable errors (scripts,
-		# console). JS-based EH is used because it works with Asyncify.
-		set( CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -sUSE_SDL=2 -fexceptions" )
-		set( CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sUSE_SDL=2 -fexceptions" )
+		# console). Native wasm exception handling is much faster than the
+		# JS-based kind (it couldn't be used together with Asyncify).
+		set( CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -sUSE_SDL=2 -fwasm-exceptions" )
+		set( CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sUSE_SDL=2 -fwasm-exceptions" )
 	else( EMSCRIPTEN )
 		# Older glibc (conda's sysroot) keeps pthreads/semaphores in libpthread.
 		set( THREADS_PREFER_PTHREAD_FLAG ON )
@@ -1593,8 +1594,6 @@ endif( NOT ZDOOM_OUTPUT_OLDSTYLE OR NO_GENERATOR_EXPRESSIONS )
 if( EMSCRIPTEN )
 	set_target_properties( zdoom PROPERTIES SUFFIX ".js" )
 	set( EM_LINK_FLAGS
-		-sASYNCIFY				# lets the engine keep its blocking main loop
-		-sASYNCIFY_STACK_SIZE=1048576
 		-sSTACK_SIZE=8388608
 		-sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=268435456 -sMAXIMUM_MEMORY=4294967296
 		-sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2

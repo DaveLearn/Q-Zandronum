@@ -12,16 +12,6 @@
 #include <SDL.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
-
-// Waits for the browser's next animation frame (display refresh), so the
-// game renders in step with the screen. Hidden tabs get no animation
-// frames at all, so fall back to a timer there to keep the game running.
-EM_ASYNC_JS(void, I_WaitAnimationFrame, (), {
-	await new Promise(function(resolve) {
-		if (document.hidden) setTimeout(resolve, 0);
-		else requestAnimationFrame(function() { resolve(); });
-	});
-});
 #endif
 #include <ctype.h>
 #include "doomtype.h"
@@ -568,13 +558,6 @@ void I_StartTic ()
 void I_ProcessJoysticks ();
 void I_StartFrame ()
 {
-#ifdef __EMSCRIPTEN__
-	// Hand control back to the browser once per frame so it can show the
-	// previous frame and deliver input. This happens at the start of a frame,
-	// not right after the swap: WebGL clears the drawing buffer once it has
-	// been displayed, and screenshots read it after the swap.
-	I_WaitAnimationFrame();
-#endif
 	static bool keymapready = false;
 	if (!keymapready)
 	{
