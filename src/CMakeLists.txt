@@ -218,18 +218,6 @@ else( WIN32 )
 			endif( GTK2_FOUND )
 		endif( NOT NO_GTK )
 
-		# Check for Xcursor library and header files
-		find_library( XCURSOR_LIB Xcursor )
-		if( XCURSOR_LIB )
-			find_file( XCURSOR_HEADER "X11/Xcursor/Xcursor.h" )
-			if( XCURSOR_HEADER )
-				add_definitions( -DUSE_XCURSOR=1 )
-				message( STATUS "Found Xcursor at ${XCURSOR_LIB}" )
-				set( ZDOOM_LIBS ${ZDOOM_LIBS} ${XCURSOR_LIB} )
-			else( XCURSOR_HEADER )
-				unset( XCURSOR_LIB )
-			endif( XCURSOR_HEADER )
-		endif( XCURSOR_LIB )
 	endif( APPLE )
 	set( NASM_NAMES nasm )
 	
@@ -237,15 +225,20 @@ else( WIN32 )
 		add_definitions( -DNO_GTK=1 )
 	endif( NO_GTK )
 	
-	# Non-Windows version also needs SDL
-	find_package( SDL )
-	if( NOT SDL_FOUND )
-		message( SEND_ERROR "SDL is required for building." )
-	endif( NOT SDL_FOUND )
-	set( ZDOOM_LIBS ${ZDOOM_LIBS} "${SDL_LIBRARY}" )
-	# [BB] Don't put the SDL path in inverted commas. At least on FreeBSD 8.1 this
-	# variable contains two directories.
-	include_directories( ${SDL_INCLUDE_DIR} )
+	# Non-Windows version also needs SDL2. Emscripten supplies its own port.
+	if( EMSCRIPTEN )
+		set( CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -sUSE_SDL=2" )
+		set( CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -sUSE_SDL=2" )
+		set( CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sUSE_SDL=2" )
+	else( EMSCRIPTEN )
+		# Older glibc (conda's sysroot) keeps pthreads/semaphores in libpthread.
+		set( THREADS_PREFER_PTHREAD_FLAG ON )
+		find_package( Threads REQUIRED )
+		set( ZDOOM_LIBS ${ZDOOM_LIBS} Threads::Threads )
+		find_package( SDL2 REQUIRED CONFIG )
+		set( ZDOOM_LIBS ${ZDOOM_LIBS} SDL2::SDL2 )
+		include_directories( ${SDL2_INCLUDE_DIRS} )
+	endif( EMSCRIPTEN )
 
 	find_path( FPU_CONTROL_DIR fpu_control.h )
 	if( FPU_CONTROL_DIR )
@@ -741,6 +734,12 @@ endif( NOT NO_SOUND )
 
 if( APPLE )
 	include_directories( "${GLEW_INCLUDE_DIR}" )
+elseif( NOT EMSCRIPTEN AND NOT WIN32 AND NOT NO_GL )
+	# Linux uses GLEW's headers for GL types and enums. Function pointers
+	# are loaded by the engine itself (gl/api/gl_api.h).
+	find_package( GLEW REQUIRED )
+	include_directories( ${GLEW_INCLUDE_DIRS} )
+	set( ZDOOM_LIBS ${ZDOOM_LIBS} ${GLEW_LIBRARIES} )
 endif( APPLE )
 
 # Start defining source files for ZDoom

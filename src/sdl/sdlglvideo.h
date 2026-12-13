@@ -71,7 +71,8 @@ protected:
 	BYTE GammaTable[3][256];
 	bool UpdatePending;
 	
-	SDL_Surface *Screen;
+	SDL_Window *Screen;
+	SDL_GLContext GLContext;
 	
 	void UpdateColors ();
 

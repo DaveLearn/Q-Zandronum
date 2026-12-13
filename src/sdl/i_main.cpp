@@ -281,7 +281,7 @@ int main (int argc, char **argv)
 #endif
 	if ( Args->CheckParm( "-host" ))
 	{
-		if (SDL_Init (SDL_INIT_TIMER|SDL_INIT_NOPARACHUTE) == -1)
+		if (SDL_Init (SDL_INIT_TIMER) == -1)
 		{
 			fprintf (stderr, "Could not initialize SDL:\n%s\n", SDL_GetError());
 			return -1;
@@ -289,7 +289,7 @@ int main (int argc, char **argv)
 	}
 	else
 	{
-		if (SDL_Init (SDL_INIT_VIDEO|SDL_INIT_TIMER|SDL_INIT_NOPARACHUTE|SDL_INIT_JOYSTICK) == -1)
+		if (SDL_Init (SDL_INIT_VIDEO|SDL_INIT_TIMER|SDL_INIT_JOYSTICK) == -1)
 		{
 			fprintf (stderr, "Could not initialize SDL:\n%s\n", SDL_GetError());
 			return -1;
@@ -306,9 +306,9 @@ int main (int argc, char **argv)
 #endif
 
 	{
-		char viddriver[80];
+		const char *viddriver = SDL_GetCurrentVideoDriver();
 
-		if (SDL_VideoDriverName(viddriver, sizeof(viddriver)) != NULL)
+		if (viddriver != NULL)
 		{
 			printf("Using video driver %s\n", viddriver);
 #ifdef USE_XCURSOR
@@ -318,12 +318,9 @@ int main (int argc, char **argv)
 		printf("\n");
 	}
 
-	char caption[100];
-	mysnprintf(caption, countof(caption), GAMESIG " %s (%s)", GetVersionString(), GetGitTime());
-	SDL_WM_SetCaption(caption, caption);
-
-	const SDL_VideoInfo* videoInfo = SDL_GetVideoInfo();
-	if ( NULL != videoInfo )
+	// SDL2: the window caption is set when the window is created.
+	SDL_DisplayMode desktopMode;
+	if ( !Args->CheckParm( "-host" ) && SDL_GetDesktopDisplayMode( 0, &desktopMode ) == 0 )
 	{
 		EXTERN_CVAR(  Int, vid_defwidth  )
 		EXTERN_CVAR(  Int, vid_defheight )
@@ -331,9 +328,9 @@ int main (int argc, char **argv)
 		EXTERN_CVAR( Bool, vid_vsync     )
 		EXTERN_CVAR( Bool, fullscreen    )
 		
-		vid_defwidth  = videoInfo->current_w;
-		vid_defheight = videoInfo->current_h;
-		vid_defbits   = videoInfo->vfmt->BitsPerPixel;
+		vid_defwidth  = desktopMode.w;
+		vid_defheight = desktopMode.h;
+		vid_defbits   = SDL_BITSPERPIXEL( desktopMode.format );
 		vid_vsync     = True;
 		fullscreen    = True;
 	}

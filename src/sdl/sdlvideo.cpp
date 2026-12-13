@@ -12,6 +12,7 @@
 #include "v_palette.h"
 #include "sdlvideo.h"
 #include "r_swrenderer.h"
+#include "version.h"
 
 #include <SDL.h>
 
@@ -23,7 +24,7 @@ class SDLFB : public DFrameBuffer
 {
 	DECLARE_CLASS(SDLFB, DFrameBuffer)
 public:
-	SDLFB (int width, int height, bool fullscreen);
+	SDLFB (int width, int height, bool fullscreen, SDL_Window *oldwin);
 	~SDLFB ();
 
 	bool Lock (bool buffer);
@@ -40,6 +41,8 @@ public:
 	void GetFlash (PalEntry &rgb, int &amount);
 	int GetPageCount ();
 	bool IsFullscreen ();
+	void SetFullscreen (bool fullscreen);
+	virtual void SetVSync (bool vsync);
 
 	friend class SDLVideo;
 
@@ -51,13 +54,18 @@ private:
 	float Gamma;
 	bool UpdatePending;
 	
-	SDL_Surface *Screen;
+	// SDL2: the 8-bit software canvas is converted to 32-bit each frame
+	// and streamed into a texture that SDL_Renderer scales onto the window.
+	SDL_Window *Screen;
+	SDL_Renderer *Renderer;
+	SDL_Texture *Texture;
 	
 	bool NeedPalUpdate;
 	bool NeedGammaUpdate;
 	bool NotPaletted;
 	
 	void UpdateColors ();
+	void ResetSDLRenderer ();
 
 	SDLFB () {}
 };
@@ -75,21 +83,17 @@ struct MiniModeInfo
 // EXTERNAL DATA DECLARATIONS ----------------------------------------------
 
 extern IVideo *Video;
-extern SDL_Surface *cursorSurface;
-extern SDL_Rect cursorBlit;
 extern bool GUICapture;
 
 EXTERN_CVAR (Float, Gamma)
 EXTERN_CVAR (Int, vid_maxfps)
 EXTERN_CVAR (Bool, cl_capfps)
+EXTERN_CVAR (Bool, vid_vsync)
 
 // PUBLIC DATA DEFINITIONS -------------------------------------------------
 
-CVAR (Int, vid_displaybits, 8, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
-
-// vid_asyncblit needs a restart to work. SDL doesn't seem to change if the
-// frame buffer is changed at run time.
-CVAR (Bool, vid_asyncblit, 1, CVAR_NOINITCALL|CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
+CVAR (Int, vid_displaybits, 32, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
+CVAR (Int, vid_adapter, 0, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
 
 CUSTOM_CVAR (Float, rgamma, 1.f, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
 {
@@ -220,14 +224,8 @@ bool SDLVideo::NextMode (int *width, int *height, bool *letterbox)
 	}
 	else
 	{
-		SDL_Rect **modes = SDL_ListModes (NULL, SDL_FULLSCREEN|SDL_HWSURFACE);
-		if (modes != NULL && modes[IteratorMode] != NULL)
-		{
-			*width = modes[IteratorMode]->w;
-			*height = modes[IteratorMode]->h;
-			++IteratorMode;
+		if (I_NextDisplayMode (IteratorMode, width, height))
 			return true;
-		}
 	}
 	return false;
 }
@@ -239,6 +237,7 @@ DFrameBuffer *SDLVideo::CreateFrameBuffer (int width, int height, bool fullscree
 	
 	PalEntry flashColor;
 	int flashAmount;
+	SDL_Window *oldwin = NULL;
 
 	if (old != NULL)
 	{ // Reuse the old framebuffer if its attributes are the same
@@ -246,15 +245,13 @@ DFrameBuffer *SDLVideo::CreateFrameBuffer (int width, int height, bool fullscree
 		if (fb->Width == width &&
 			fb->Height == height)
 		{
-			bool fsnow = (fb->Screen->flags & SDL_FULLSCREEN) != 0;
-	
-			if (fsnow != fullscreen)
-			{
-				SDL_WM_ToggleFullScreen (fb->Screen);
-			}
+			fb->SetFullscreen (fullscreen);
 			return old;
 		}
 		old->GetFlash (flashColor, flashAmount);
+		// Keep the window; only the renderer/texture get rebuilt for the new size.
+		oldwin = fb->Screen;
+		fb->Screen = NULL;
 		old->ObjectFlags |= OF_YesReallyDelete;
 		if (screen == old) screen = NULL;
 		delete old;
@@ -265,7 +262,7 @@ DFrameBuffer *SDLVideo::CreateFrameBuffer (int width, int height, bool fullscree
 		flashAmount = 0;
 	}
 	
-	SDLFB *fb = new SDLFB (width, height, fullscreen);
+	SDLFB *fb = new SDLFB (width, height, fullscreen, oldwin);
 	retry = 0;
 	
 	// If we could not create the framebuffer, try again with slightly
@@ -314,13 +311,35 @@ DFrameBuffer *SDLVideo::CreateFrameBuffer (int width, int height, bool fullscree
 	return fb;
 }
 
+// SDL2: step through the current display's fullscreen modes. SDL lists them
+// largest first and repeats a size once per refresh rate, so skip repeats.
+bool I_NextDisplayMode (int &iterator, int *width, int *height)
+{
+	int display = vid_adapter;
+	if (display < 0 || display >= SDL_GetNumVideoDisplays()) display = 0;
+	int nummodes = SDL_GetNumDisplayModes (display);
+	while (iterator < nummodes)
+	{
+		SDL_DisplayMode mode, prev;
+		SDL_GetDisplayMode (display, iterator, &mode);
+		bool dup = iterator > 0 && SDL_GetDisplayMode (display, iterator - 1, &prev) == 0 &&
+			prev.w == mode.w && prev.h == mode.h;
+		++iterator;
+		if (dup) continue;
+		*width = mode.w;
+		*height = mode.h;
+		return true;
+	}
+	return false;
+}
+
 void SDLVideo::SetWindowedScale (float scale)
 {
 }
 
 // FrameBuffer implementation -----------------------------------------------
 
-SDLFB::SDLFB (int width, int height, bool fullscreen)
+SDLFB::SDLFB (int width, int height, bool fullscreen, SDL_Window *oldwin)
 	: DFrameBuffer (width, height)
 {
 	int i;
@@ -328,26 +347,35 @@ SDLFB::SDLFB (int width, int height, bool fullscreen)
 	NeedPalUpdate = false;
 	NeedGammaUpdate = false;
 	UpdatePending = false;
-	NotPaletted = false;
+	NotPaletted = true;
 	FlashAmount = 0;
-	Screen = SDL_SetVideoMode (width, height, vid_displaybits,
-		(vid_asyncblit ? SDL_ASYNCBLIT : 0)|SDL_HWSURFACE|SDL_HWPALETTE|SDL_DOUBLEBUF|SDL_ANYFORMAT|
-		(fullscreen ? SDL_FULLSCREEN : 0));
+	Renderer = NULL;
+	Texture = NULL;
 
-	if (Screen == NULL)
+	if (oldwin != NULL)
+	{
+		Screen = oldwin;
+		SDL_SetWindowSize (Screen, width, height);
+		SetFullscreen (fullscreen);
+	}
+	else
+	{
+		char caption[100];
+		mysnprintf(caption, countof(caption), GAMESIG " %s (%s)", GetVersionString(), GetGitTime());
+		Screen = SDL_CreateWindow (caption,
+			SDL_WINDOWPOS_UNDEFINED_DISPLAY(vid_adapter), SDL_WINDOWPOS_UNDEFINED_DISPLAY(vid_adapter),
+			width, height, (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0)|SDL_WINDOW_RESIZABLE);
+		if (Screen == NULL)
+			return;
+	}
+
+	ResetSDLRenderer ();
+	if (Texture == NULL)
 		return;
 
 	for (i = 0; i < 256; i++)
 	{
 		GammaTable[0][i] = GammaTable[1][i] = GammaTable[2][i] = i;
-	}
-	if (Screen->format->palette == NULL)
-	{
-		NotPaletted = true;
-		GPfx.SetFormat (Screen->format->BitsPerPixel,
-			Screen->format->Rmask,
-			Screen->format->Gmask,
-			Screen->format->Bmask);
 	}
 	memcpy (SourcePalette, GPalette.BaseColors, sizeof(PalEntry)*256);
 	UpdateColors ();
@@ -355,11 +383,58 @@ SDLFB::SDLFB (int width, int height, bool fullscreen)
 
 SDLFB::~SDLFB ()
 {
+	if (Texture) SDL_DestroyTexture (Texture);
+	if (Renderer) SDL_DestroyRenderer (Renderer);
+	if (Screen) SDL_DestroyWindow (Screen);
 }
 
 bool SDLFB::IsValid ()
 {
-	return DFrameBuffer::IsValid() && Screen != NULL;
+	return DFrameBuffer::IsValid() && Screen != NULL && Texture != NULL;
+}
+
+void SDLFB::ResetSDLRenderer ()
+{
+	if (Texture) SDL_DestroyTexture (Texture);
+	if (Renderer) SDL_DestroyRenderer (Renderer);
+	Texture = NULL;
+
+	Renderer = SDL_CreateRenderer (Screen, -1, (vid_vsync ? SDL_RENDERER_PRESENTVSYNC : 0));
+	if (Renderer == NULL)
+	{
+		Printf ("SDL_CreateRenderer failed: %s\n", SDL_GetError());
+		return;
+	}
+	SDL_SetRenderDrawColor (Renderer, 0, 0, 0, 255);
+	// Letterbox the canvas when the window aspect doesn't match.
+	SDL_RenderSetLogicalSize (Renderer, Width, Height);
+
+	Texture = SDL_CreateTexture (Renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, Width, Height);
+	if (Texture == NULL)
+	{
+		Printf ("SDL_CreateTexture failed: %s\n", SDL_GetError());
+		return;
+	}
+
+	Uint32 Rmask, Gmask, Bmask, Amask;
+	int bpp;
+	SDL_PixelFormatEnumToMasks (SDL_PIXELFORMAT_ARGB8888, &bpp, &Rmask, &Gmask, &Bmask, &Amask);
+	GPfx.SetFormat (bpp, Rmask, Gmask, Bmask);
+	NeedPalUpdate = true;
+}
+
+void SDLFB::SetVSync (bool vsync)
+{
+	ResetSDLRenderer ();
+}
+
+void SDLFB::SetFullscreen (bool fullscreen)
+{
+	if (IsFullscreen () == fullscreen)
+		return;
+	SDL_SetWindowFullscreen (Screen, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+	if (!fullscreen)
+		SDL_SetWindowSize (Screen, Width, Height);
 }
 
 int SDLFB::GetPageCount ()
@@ -419,40 +494,21 @@ void SDLFB::Update ()
 	SDLFlipCycles.Reset();
 	BlitCycles.Clock();
 
-	if (SDL_LockSurface (Screen) == -1)
+	void *pixels;
+	int pitch;
+	if (SDL_LockTexture (Texture, NULL, &pixels, &pitch) != 0)
 		return;
 
-	if (NotPaletted)
-	{
-		GPfx.Convert (MemBuffer, Pitch,
-			Screen->pixels, Screen->pitch, Width, Height,
-			FRACUNIT, FRACUNIT, 0, 0);
-	}
-	else
-	{
-		if (Screen->pitch == Pitch)
-		{
-			memcpy (Screen->pixels, MemBuffer, Width*Height);
-		}
-		else
-		{
-			for (int y = 0; y < Height; ++y)
-			{
-				memcpy ((BYTE *)Screen->pixels+y*Screen->pitch, MemBuffer+y*Pitch, Width);
-			}
-		}
-	}
-	
-	SDL_UnlockSurface (Screen);
+	GPfx.Convert (MemBuffer, Pitch,
+		pixels, pitch, Width, Height,
+		FRACUNIT, FRACUNIT, 0, 0);
 
-	if (cursorSurface != NULL && GUICapture)
-	{
-		// SDL requires us to draw a surface to get true color cursors.
-		SDL_BlitSurface(cursorSurface, NULL, Screen, &cursorBlit);
-	}
+	SDL_UnlockTexture (Texture);
 
 	SDLFlipCycles.Clock();
-	SDL_Flip (Screen);
+	SDL_RenderClear (Renderer);
+	SDL_RenderCopy (Renderer, Texture, NULL, NULL);
+	SDL_RenderPresent (Renderer);
 	SDLFlipCycles.Unclock();
 
 	BlitCycles.Unclock();
@@ -493,24 +549,6 @@ void SDLFB::UpdateColors ()
 				FlashAmount);
 		}
 		GPfx.SetPalette (palette);
-	}
-	else
-	{
-		SDL_Color colors[256];
-		
-		for (int i = 0; i < 256; ++i)
-		{
-			colors[i].r = GammaTable[0][SourcePalette[i].r];
-			colors[i].g = GammaTable[1][SourcePalette[i].g];
-			colors[i].b = GammaTable[2][SourcePalette[i].b];
-		}
-		if (FlashAmount)
-		{
-			DoBlending ((PalEntry *)colors, (PalEntry *)colors,
-				256, GammaTable[2][Flash.b], GammaTable[1][Flash.g], GammaTable[0][Flash.r],
-				FlashAmount);
-		}
-		SDL_SetPalette (Screen, SDL_LOGPAL|SDL_PHYSPAL, colors, 0, 256);
 	}
 }
 
@@ -557,7 +595,7 @@ void SDLFB::GetFlashedPalette (PalEntry pal[256])
 
 bool SDLFB::IsFullscreen ()
 {
-	return (Screen->flags & SDL_FULLSCREEN) != 0;
+	return (SDL_GetWindowFlags (Screen) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
 }
 
 ADD_STAT (blit)

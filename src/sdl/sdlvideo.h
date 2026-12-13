@@ -1,6 +1,8 @@
 #include "hardware.h"
 #include "v_video.h"
 
+bool I_NextDisplayMode (int &iterator, int *width, int *height);
+
 class SDLVideo : public IVideo
 {
  public:
