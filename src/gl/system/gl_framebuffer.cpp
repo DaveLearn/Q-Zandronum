@@ -213,7 +213,11 @@ void OpenGLFrameBuffer::Swap()
 {
 	Finish.Reset();
 	Finish.Clock();
+#ifndef __EMSCRIPTEN__
+	// (Not in the browser: it composites the canvas itself, and glFinish
+	// only blocks the page, in Firefox for a round trip to its GPU process.)
 	glFinish();
+#endif
 	if (needsetgamma) 
 	{
 		//DoSetGamma();

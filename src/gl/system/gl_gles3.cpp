@@ -446,15 +446,23 @@ static void PrepareDraw()
 	}
 	if (info->id == DefaultProgram && Fixed.dirty)
 	{
-		glUniform1i(Fixed.uTextureEnabled, Fixed.textureEnabled);
-		glUniform1i(Fixed.uTextureMode, Fixed.textureMode);
-		glUniform1i(Fixed.uAlphaTest, Fixed.alphaTest);
-		glUniform1f(Fixed.uAlphaThreshold, Fixed.alphaThreshold);
-		glUniform1i(Fixed.uFogEnabled, Fixed.fogEnabled);
-		glUniform3fv(Fixed.uFogColor, 1, Fixed.fogColor);
-		glUniform1f(Fixed.uFogDensity, Fixed.fogDensity);
-		glUniform1i(Fixed.uSphereMap, Fixed.sphereMap);
-		glUniform1i(Fixed.uBurnMode, Fixed.burnMode);
+		// Only what changed since the last upload: every WebGL call costs
+		// something, a lot more in some browsers (Firefox).
+		static struct { int textureEnabled, textureMode, alphaTest, fogEnabled, sphereMap, burnMode; float alphaThreshold, fogDensity, fogColor[3]; bool valid; } sent;
+		if (!sent.valid || sent.textureEnabled != Fixed.textureEnabled) glUniform1i(Fixed.uTextureEnabled, sent.textureEnabled = Fixed.textureEnabled);
+		if (!sent.valid || sent.textureMode != Fixed.textureMode) glUniform1i(Fixed.uTextureMode, sent.textureMode = Fixed.textureMode);
+		if (!sent.valid || sent.alphaTest != Fixed.alphaTest) glUniform1i(Fixed.uAlphaTest, sent.alphaTest = Fixed.alphaTest);
+		if (!sent.valid || sent.alphaThreshold != Fixed.alphaThreshold) glUniform1f(Fixed.uAlphaThreshold, sent.alphaThreshold = Fixed.alphaThreshold);
+		if (!sent.valid || sent.fogEnabled != Fixed.fogEnabled) glUniform1i(Fixed.uFogEnabled, sent.fogEnabled = Fixed.fogEnabled);
+		if (!sent.valid || memcmp(sent.fogColor, Fixed.fogColor, sizeof(sent.fogColor)))
+		{
+			memcpy(sent.fogColor, Fixed.fogColor, sizeof(sent.fogColor));
+			glUniform3fv(Fixed.uFogColor, 1, Fixed.fogColor);
+		}
+		if (!sent.valid || sent.fogDensity != Fixed.fogDensity) glUniform1f(Fixed.uFogDensity, sent.fogDensity = Fixed.fogDensity);
+		if (!sent.valid || sent.sphereMap != Fixed.sphereMap) glUniform1i(Fixed.uSphereMap, sent.sphereMap = Fixed.sphereMap);
+		if (!sent.valid || sent.burnMode != Fixed.burnMode) glUniform1i(Fixed.uBurnMode, sent.burnMode = Fixed.burnMode);
+		sent.valid = true;
 		Fixed.dirty = false;
 	}
 }
@@ -1265,14 +1273,23 @@ static void DrawStream(GLenum mode, const GLESVertex *data, unsigned count)
 {
 	PrepareDraw();
 	glBindBuffer(GL_ARRAY_BUFFER, StreamVBO);
-	bool orphan = OrphanEveryUpload();
-	if (orphan || StreamPos + count > STREAM_CAPACITY)
+	if (OrphanEveryUpload())
 	{
-		unsigned size = orphan ? count : (count > STREAM_CAPACITY ? count : STREAM_CAPACITY);
-		glBufferData(GL_ARRAY_BUFFER, size * sizeof(GLESVertex), NULL, GL_STREAM_DRAW);
+		// Fresh storage filled in one call (not allocate-then-fill: two
+		// calls, each a round trip's worth of work in some browsers).
+		glBufferData(GL_ARRAY_BUFFER, count * sizeof(GLESVertex), data, GL_STREAM_DRAW);
 		StreamPos = 0;
 	}
-	glBufferSubData(GL_ARRAY_BUFFER, StreamPos * sizeof(GLESVertex), count * sizeof(GLESVertex), data);
+	else
+	{
+		if (StreamPos + count > STREAM_CAPACITY)
+		{
+			unsigned size = count > STREAM_CAPACITY ? count : STREAM_CAPACITY;
+			glBufferData(GL_ARRAY_BUFFER, size * sizeof(GLESVertex), NULL, GL_STREAM_DRAW);
+			StreamPos = 0;
+		}
+		glBufferSubData(GL_ARRAY_BUFFER, StreamPos * sizeof(GLESVertex), count * sizeof(GLESVertex), data);
+	}
 	BindStreamLayout();
 	glDrawArrays(mode, StreamPos, count);
 	StreamPos += count;
