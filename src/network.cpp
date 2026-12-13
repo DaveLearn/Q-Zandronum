@@ -127,6 +127,44 @@ static	NETBUFFER_s		g_NetworkMessage;
 // Network address that the most recently received packet came from.
 static	NETADDRESS_s	g_AddressFrom;
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+// Browsers can't use UDP. Packets go through a JavaScript bridge instead,
+// Module.qznet, which the page sets up (web/qznet.js): it routes them
+// between the engine instances on the page, the host's server Worker and
+// other players over WebRTC data channels. Addresses are virtual
+// "a.b.c.d:port" strings that the page assigns.
+//
+//   Module.qznet.send(addr, Uint8Array)          packet out
+//   Module.qznet.inbox: [{from: addr, data}]     packets in
+//   Module.qznet.localAddr                       this instance's address
+
+// Next queued packet: copies it into buf and returns its length (0 = none).
+// The sender's address goes into ip[0..3] and *port (host byte order).
+EM_JS( int, qznet_recv, ( unsigned char *buf, int maxlen, unsigned char *ip, int *port ), {
+	const net = Module.qznet;
+	if ( !net || !net.inbox.length ) return 0;
+	const p = net.inbox.shift();
+	/* (No regex here: EM_JS drops backslashes.) */
+	const m = p.from.split( ':' ).join( '.' ).split( '.' ).map( Number );
+	if ( m.length !== 5 || p.data.length > maxlen ) return 0;
+	HEAPU8.set( p.data, buf );
+	for ( let i = 0; i < 4; i++ ) HEAPU8[ip + i] = m[i];
+	HEAP32[port >> 2] = m[4];
+	return p.data.length;
+} );
+
+EM_JS( void, qznet_send, ( const char *addr, const unsigned char *buf, int len ), {
+	const net = Module.qznet;
+	if ( net ) net.send( UTF8ToString( addr ), HEAPU8.slice( buf, buf + len ) );
+} );
+
+// This instance's virtual address, written into buf ("" if none).
+EM_JS( void, qznet_local_addr, ( char *buf, int len ), {
+	stringToUTF8( ( Module.qznet && Module.qznet.localAddr ) || "", buf, len );
+} );
+#endif
+
 // Our network socket.
 static	SOCKET			g_NetworkSocket;
 
@@ -540,6 +578,17 @@ int NETWORK_GetPackets( void )
 
 	iSocketFromLength = sizeof( SocketFrom );
 
+#ifdef __EMSCRIPTEN__
+	{
+		unsigned char ip[4];
+		int port = 0;
+		lNumBytes = qznet_recv( g_ucHuffmanBuffer, sizeof( g_ucHuffmanBuffer ), ip, &port );
+		memset( &SocketFrom, 0, sizeof( SocketFrom ));
+		SocketFrom.sin_family = AF_INET;
+		memcpy( &SocketFrom.sin_addr, ip, 4 );
+		SocketFrom.sin_port = htons( port );
+	}
+#else
 	// [BB] If the socket is invalid, there is no point in trying to use it.
 	if ( g_NetworkSocket == INVALID_SOCKET )
 		return ( 0 );
@@ -548,6 +597,7 @@ int NETWORK_GetPackets( void )
 	lNumBytes = recvfrom( g_NetworkSocket, (char *)g_ucHuffmanBuffer, sizeof( g_ucHuffmanBuffer ), 0, (struct sockaddr *)&SocketFrom, &iSocketFromLength );
 #else
 	lNumBytes = recvfrom( g_NetworkSocket, (char *)g_ucHuffmanBuffer, sizeof( g_ucHuffmanBuffer ), 0, (struct sockaddr *)&SocketFrom, (socklen_t *)&iSocketFromLength );
+#endif
 #endif
 
 	// If the number of bytes returned is -1, an error has occured.
@@ -743,7 +793,12 @@ void NETWORK_LaunchPacket( NETBUFFER_s *pBuffer, NETADDRESS_s Address )
 		iNumBytesOut = pBuffer->ulCurrentSize;
 	}
 
+#ifdef __EMSCRIPTEN__
+	qznet_send( Address.ToString(), g_ucHuffmanBuffer, iNumBytesOut );
+	lNumBytes = iNumBytesOut;
+#else
 	lNumBytes = sendto( g_NetworkSocket, (const char*)g_ucHuffmanBuffer, iNumBytesOut, 0, (struct sockaddr *)&SocketAddress, sizeof( SocketAddress ));
+#endif
 
 	// If sendto returns -1, there was an error.
 	if ( lNumBytes == -1 )
@@ -800,6 +855,18 @@ return;
 //
 NETADDRESS_s NETWORK_GetLocalAddress( void )
 {
+#ifdef __EMSCRIPTEN__
+	{
+		char addr[64];
+		bool ok = false;
+		qznet_local_addr( addr, sizeof( addr ));
+		NETADDRESS_s Address;
+		if ( *addr ) ok = Address.LoadFromString( addr );
+		if ( !ok ) Address.LoadFromString( "127.0.0.1" );
+		Address.usPort = htons( g_usLocalPort );
+		return Address;
+	}
+#endif
 	char				szBuffer[512];
 	struct sockaddr_in	SocketAddress;
 	int					iNameLength;
