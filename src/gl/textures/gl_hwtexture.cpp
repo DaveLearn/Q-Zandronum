@@ -124,7 +124,10 @@ void FHardwareTexture::LoadImage(unsigned char * buffer,int w, int h, unsigned i
 	bool deletebuffer=false;
 	bool use_mipmapping = TexFilter[gl_texture_filter].mipmapping;
 
-	// GLES3 has no ALPHA8; alpha textures are RGBA8 swizzled to (0,0,0,A) below.
+	// GLES3 has no ALPHA8. Alpha (CM_SHADE) textures are uploaded as RGBA8:
+	// FGLBitmap fills them with white RGB and the mask in alpha, which is
+	// what fixed-function GL_MODULATE produced with an alpha texture. (No
+	// texture swizzle: WebGL2 doesn't support it.)
 	if (alphatexture || forcenocompression) texformat = GL_RGBA8;
 	if (glTexID==0) glGenTextures(1,&glTexID);
 	glBindTexture(GL_TEXTURE_2D, glTexID);
@@ -188,12 +191,6 @@ void FHardwareTexture::LoadImage(unsigned char * buffer,int w, int h, unsigned i
 	}
 	glTexImage2D(GL_TEXTURE_2D, 0, texformat, rw, rh, 0, GL_RGBA, GL_UNSIGNED_BYTE, buffer);
 	if (generatemipmaps) glGenerateMipmap(GL_TEXTURE_2D);
-	if (alphatexture)
-	{
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_ZERO);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_ZERO);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_ZERO);
-	}
 
 	if (deletebuffer) free(buffer);
 
