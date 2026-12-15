@@ -409,6 +409,10 @@ void gles_SetFog(bool on, float r, float g, float b, float density)
 }
 
 // Uploads whatever the current program is missing before a draw.
+// The fixed-function uniforms the default program currently holds. gles_Init
+// clears this: a new program (made on every resolution change) has none.
+static struct { int textureEnabled, textureMode, alphaTest, fogEnabled, sphereMap, burnMode; float alphaThreshold, fogDensity, fogColor[3]; bool valid; } SentFixed;
+
 static void PrepareDraw()
 {
 	if (CurrentInfo == NULL)
@@ -448,7 +452,7 @@ static void PrepareDraw()
 	{
 		// Only what changed since the last upload: every WebGL call costs
 		// something, a lot more in some browsers (Firefox).
-		static struct { int textureEnabled, textureMode, alphaTest, fogEnabled, sphereMap, burnMode; float alphaThreshold, fogDensity, fogColor[3]; bool valid; } sent;
+		auto &sent = SentFixed;
 		if (!sent.valid || sent.textureEnabled != Fixed.textureEnabled) glUniform1i(Fixed.uTextureEnabled, sent.textureEnabled = Fixed.textureEnabled);
 		if (!sent.valid || sent.textureMode != Fixed.textureMode) glUniform1i(Fixed.uTextureMode, sent.textureMode = Fixed.textureMode);
 		if (!sent.valid || sent.alphaTest != Fixed.alphaTest) glUniform1i(Fixed.uAlphaTest, sent.alphaTest = Fixed.alphaTest);
@@ -1752,6 +1756,7 @@ void gles_Init()
 	Fixed.sphereMap = false;
 	Fixed.burnMode = false;
 	Fixed.dirty = true;
+	SentFixed.valid = false;
 
 	glGenBuffers(1, &StreamVBO);
 	StreamPos = STREAM_CAPACITY;
