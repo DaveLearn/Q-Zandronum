@@ -95,6 +95,7 @@
 #include "gi.h"
 #include "stats.h"
 #include "gameconfigfile.h"
+#include "c_bind.h"
 #include "sbar.h"
 #include "decallib.h"
 #include "version.h"
@@ -1503,6 +1504,23 @@ extern "C" EMSCRIPTEN_KEEPALIVE void qz_command (const char *cmd)
 	FString copy = cmd;
 	AddCommandString (copy.LockBuffer ());
 	copy.UnlockBuffer ();
+}
+
+// Writes the settings to the file given by -config, as happens on quitting:
+// a browser tab just goes away, so the page asks for this from time to time.
+extern "C" EMSCRIPTEN_KEEPALIVE int qz_save_settings ()
+{
+	if (GameConfig == NULL)
+		return 0;
+
+	// Archiving takes the keys of KEYCONF sections out of the bindings, which
+	// doesn't matter on quitting. Here the game goes on, so put them back.
+	const FKeyBindings bindings = Bindings, doubleBindings = DoubleBindings, automapBindings = AutomapBindings;
+	const bool saved = M_SaveDefaults (NULL);
+	Bindings = bindings;
+	DoubleBindings = doubleBindings;
+	AutomapBindings = automapBindings;
+	return saved;
 }
 
 // In the browser the page's requestAnimationFrame drives the loop: the
