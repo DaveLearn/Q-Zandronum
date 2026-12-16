@@ -6905,6 +6905,20 @@ CCMD( kick_idx )
 	return;
 }
 
+#ifdef __EMSCRIPTEN__
+// The page hears at once when a player's connection closes. Without this their
+// body stays in the game, and their name taken, until CLIENT_TIMEOUT.
+CCMD( web_drop )
+{
+	if ( NETWORK_GetState( ) != NETSTATE_SERVER || argv.argc( ) < 2 )
+		return;
+
+	const int client = SERVER_FindClientByAddress( NETADDRESS_s( argv[1] ));
+	if ( client >= 0 )
+		SERVER_DisconnectClient( client, true, true );
+}
+#endif
+
 CCMD( kick_ip )
 {
 	// Only the server can boot players!
